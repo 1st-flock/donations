@@ -81,7 +81,7 @@ const PUBLISHABLE_KEY = process.env.REACT_APP_FLOCK_PUBLISHABLE_KEY!;
 
 | Field | Value |
 | --- | --- |
-| Card number | `4242 4242 4242 4242` |
+| Card number | `4111 1111 1111 1111` |
 | Expiry | Any future date (e.g. `12 / 30`) |
 | CVV | Any 3 digits |
 | ZIP | Any valid postal code |

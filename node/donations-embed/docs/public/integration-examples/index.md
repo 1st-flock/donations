@@ -32,7 +32,7 @@ If yours is not in the list, the [plain HTML](./integration-examples/plain-html)
 | [React app](./integration-examples/react-app) | Any React 18 / 19 component tree | ~5 min |
 | [Next.js](./integration-examples/nextjs) | App Router or Pages Router | ~5 min |
 
-Every recipe targets the same outcome: a working sandbox donation flow with the test card `4242 4242 4242 4242` driving a real test donation that lands in your Hub.
+Every recipe targets the same outcome: a working sandbox donation flow with the test card `4111 1111 1111 1111` driving a real test donation that lands in your Hub.
 
 ## Before you start
 
