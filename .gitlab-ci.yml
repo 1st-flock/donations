@@ -102,11 +102,14 @@ test:node:
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
   script:
+    # Build BEFORE typecheck — workspace siblings (e.g. donations-embed-react
+    # importing donations-embed) resolve via package.json `types` →
+    # `./dist/index.d.ts`, which only exists after build. Same for the react
+    # integration test that imports the node SDK and the bundle-size check
+    # that stats its own dist/.
+    - pnpm -r build
     - pnpm -r typecheck
     - pnpm -r lint
-    # Build BEFORE test — react integration test needs node SDK built;
-    # node bundle-size test needs its own dist/ to stat.
-    - pnpm -r build
     - pnpm -r test
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -117,18 +120,19 @@ test:node:
     - <<: *tag_any_release
 
 # Python — uv-managed venv, ruff + pytest.
+# All install + test steps run in `script` so the `cd python/donations-embed`
+# persists. GitLab runs `before_script` and `script` in separate shell
+# sessions and cwd resets between them.
 test:python:
   stage: test
   image: python:3.13-alpine
-  before_script:
+  script:
     - apk add --no-cache git curl bash
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
     - cd python/donations-embed
     - uv venv
     - uv pip install -e ".[dev]"
-  script:
-    - cd python/donations-embed
     - source .venv/bin/activate
     - ruff check src tests
     - pytest -v
@@ -140,12 +144,15 @@ test:python:
     - <<: *tag_any_release
 
 # Go — go vet + gofmt + go test -race.
+# `-race` requires cgo, which on alpine needs gcc + musl-dev (the official
+# golang:*-alpine images ship without a C toolchain by default).
 test:go:
   stage: test
   image: golang:1.22-alpine
-  before_script:
-    - apk add --no-cache git
+  variables:
+    CGO_ENABLED: "1"
   script:
+    - apk add --no-cache git gcc musl-dev
     - cd go/donations-embed
     - go mod download
     - go vet ./...

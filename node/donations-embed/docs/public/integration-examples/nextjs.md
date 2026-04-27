@@ -311,7 +311,7 @@ export default async function handler(
 
 | Field | Value |
 | --- | --- |
-| Card number | `4242 4242 4242 4242` |
+| Card number | `4111 1111 1111 1111` |
 | Expiry | Any future date |
 | CVV | Any 3 digits |
 | ZIP | Any valid postal code |
