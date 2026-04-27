@@ -1,0 +1,9 @@
+{
+	"modelPropertyNaming": "camelCase",
+	"supportsES6": true,
+	"withSeparateModelsAndApi": true,
+	"modelPackage": "models",
+	"apiPackage": "api",
+	"npmName": "@1st-flock/donations-embed-node-generated",
+	"npmVersion": "1.0.0"
+}

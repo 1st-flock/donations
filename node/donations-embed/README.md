@@ -1,33 +1,53 @@
 # @1st-flock/donations-embed
 
-Embeddable browser donation flow web component for the 1st Flock
-Donations Embed API. Registers a `<flock-donate>` custom element and
-brokers the full donor-side payment flow.
+Embeddable browser donation flow for 1st Flock. Ships a single `<flock-donate>` web component that any host site can drop in to accept donations.
 
-## Install
+> **Status:** scaffold (`0.0.0-alpha`). The real donor flow, render modes, and theme binding ship in subsequent plan steps.
 
-```bash
-npm install @1st-flock/donations-embed
+## Quickstart
+
+### CDN (any HTML page)
+
+```html
+<script src="https://embed.1stflock.com/v1.js" async></script>
+<flock-donate publishable-key="pk_live_yourkey"></flock-donate>
 ```
 
-Customer install path is the npm registry. This directory is the
-**source-availability mirror** — it is populated by CI on every release
-tag (`node/donations-embed/v*`) from the internal monorepo. The full
-source for the most recent release will appear here once the CI mirror
-has fired for the first time.
+### Bundler (TypeScript / framework)
 
-## Documentation
+```bash
+pnpm add @1st-flock/donations-embed
+```
 
-- <https://docs.1stflock.com/donations-embed>
+```ts
+import "@1st-flock/donations-embed";
 
-## Reporting issues
+// Then in your template:
+// <flock-donate publishable-key="pk_live_yourkey"></flock-donate>
+```
 
-Open an issue on the parent
-[`gitlab.com/1st-flock/donations`](https://gitlab.com/1st-flock/donations)
-repository and label it `node:donations-embed`. Triage forwards
-patches to the internal monorepo; the next release will land back
-here through the same CI mirror path.
+### React (Plan 4F — placeholder)
 
-## License
+```ts
+import { FlockDonate } from "@1st-flock/donations-embed/react";
 
-MIT — see [LICENSE](../../LICENSE) at the repo root.
+<FlockDonate publishableKey="pk_live_yourkey" />;
+```
+
+## Development
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+```
+
+## Architecture notes
+
+- Built on Lit 3 web components for framework-agnostic embedding.
+- All donation processing routes through 1st Flock's API; no third-party SDKs are loaded directly in this scaffold.
+- Two distribution formats: ESM (for bundlers) and IIFE (for the CDN script tag, which auto-registers `<flock-donate>`).
+
+> Documentation will be expanded in a later plan step. This README is a placeholder.

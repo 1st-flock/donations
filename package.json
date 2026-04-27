@@ -1,0 +1,31 @@
+{
+	"name": "@1st-flock/donations-monorepo",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Public source-of-truth monorepo for the 1st Flock donations SDK family (Node + Python + Go).",
+	"type": "module",
+	"scripts": {
+		"build": "pnpm -r build",
+		"test": "pnpm -r test",
+		"typecheck": "pnpm -r typecheck",
+		"lint": "pnpm -r lint",
+		"lint:fix": "pnpm -r lint:fix"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^1.9.0"
+	},
+	"packageManager": "pnpm@9.15.0",
+	"engines": {
+		"node": ">=18.17.0",
+		"pnpm": ">=9"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://gitlab.com/1st-flock/donations.git"
+	},
+	"homepage": "https://gitlab.com/1st-flock/donations",
+	"bugs": {
+		"url": "https://gitlab.com/1st-flock/donations/-/issues"
+	},
+	"license": "MIT"
+}

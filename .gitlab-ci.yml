@@ -1,36 +1,145 @@
 ---
-# Defense-in-depth CI for gitlab.com/1st-flock/donations (public).
+# CI for gitlab.com/1st-flock/donations (PUBLIC, primary source).
 #
-# This is the public source-availability mirror for the 1st Flock
-# donations SDK family. Each language sub-tree is populated on tag push
-# from its internal monorepo (libraries-{node,python,go}-donations-embed)
-# AFTER that monorepo's full stringent security suite has passed.
+# This is the SOURCE-OF-TRUTH repo for all five customer-facing SDKs:
 #
-# This pipeline re-runs a tighter subset of those gates on every push
-# scoped per subtree (a Node-only push doesn't need to run the Go vet /
-# govulncheck suite, etc) so a corrupted mirror, a manual push, or a
-# tampered branch cannot reach the public package indices (npm / PyPI /
-# proxy.golang.org) without re-validation.
+#   - @1st-flock/donations-embed         (browser web component)
+#   - @1st-flock/donations-embed-react   (React wrapper)
+#   - @1st-flock/donations-embed-node    (server-side Node SDK)
+#   - onefirstflock-donations-embed      (Python SDK)
+#   - gitlab.com/1st-flock/donations/go/donations-embed   (Go SDK)
 #
-# Stages:
-#   - test:     per-subtree language tests (Go = go vet/fmt/build/race-test)
-#   - security: gitleaks + license + path-leak + vendor-leak + per-lang vuln-scan
+# Pipeline shape:
+#
+#   stages: test → security → publish
+#
+# - test: per-language test+build+typecheck. Scoped via `changes:` on
+#   MR + main pushes (no need to run Go tests on a Python-only edit).
+#   On tag push, ALL test jobs fire regardless of changes — defense in
+#   depth before any publish.
+#
+# - security: stringent gate suite (gitleaks, license, path-leak,
+#   vendor-leak, vuln-scan, repro-build, sri/sbom for the browser
+#   embed, tarball-audit, tag-version-match). Tag-pushes only.
+#
+# - publish: one job per package, fired by its tag. Publishes to npm,
+#   PyPI, or (Go) just verifies — Go modules are pulled directly from
+#   the git tag by proxy.golang.org so there is no separate publish
+#   step.
+#
+# Tag formats:
+#   - node/donations-embed/vX.Y.Z         → @1st-flock/donations-embed
+#   - node/donations-embed-react/vX.Y.Z   → @1st-flock/donations-embed-react
+#   - node/donations-embed-node/vX.Y.Z    → @1st-flock/donations-embed-node
+#   - python/donations-embed/vX.Y.Z       → onefirstflock-donations-embed
+#   - go/donations-embed/vX.Y.Z           → Go module subpath tag
+#
+# Required CI variables (operator must set once; mark as "Masked"):
+#   - NPM_TOKEN   — automation token from npmjs.com (publish scope =
+#                   @1st-flock). Used by the three node:* publish jobs.
+#   - PYPI_TOKEN  — token from pypi.org (scope = onefirstflock-donations-embed).
+#                   Used by the python publish job.
+# Go publishes via the public git tag — no token required.
 
 stages:
   - test
   - security
+  - publish
 
 default:
   tags:
     - saas-linux-small-arm64
 
-# ---------------------------------------------------------------------------
-# test:go — go vet + gofmt + build + race-enabled tests for the Go subtree
-#
-# Runs on any change under go/donations-embed/ (push, MR, tag). The Go
-# proxy serves the directory tree directly, so the gating here is the
-# last line of defense before customers can `go get` a corrupt commit.
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Reusable rules
+# ===========================================================================
+
+# Tag rules per package (used in security + publish stages).
+.tag_node_donations_embed: &tag_node_donations_embed
+  if: $CI_COMMIT_TAG =~ /^node\/donations-embed\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+.tag_node_donations_embed_react: &tag_node_donations_embed_react
+  if: $CI_COMMIT_TAG =~ /^node\/donations-embed-react\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+.tag_node_donations_embed_node: &tag_node_donations_embed_node
+  if: $CI_COMMIT_TAG =~ /^node\/donations-embed-node\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+.tag_python_donations_embed: &tag_python_donations_embed
+  if: $CI_COMMIT_TAG =~ /^python\/donations-embed\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+.tag_go_donations_embed: &tag_go_donations_embed
+  if: $CI_COMMIT_TAG =~ /^go\/donations-embed\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+# Match ANY release tag (for jobs that should fire on every publish path).
+.tag_any_release: &tag_any_release
+  if: $CI_COMMIT_TAG =~ /^(node\/donations-embed|node\/donations-embed-react|node\/donations-embed-node|python\/donations-embed|go\/donations-embed)\/v[0-9]+\.[0-9]+\.[0-9]+$/
+
+# ===========================================================================
+# Stage: test — per-language test/build/typecheck
+# ===========================================================================
+
+# Node — pnpm install, typecheck, lint, test, build for all 3 packages.
+# The packages are a pnpm workspace; the root package.json has scripts
+# that fan out via `pnpm -r`. We always build before running tests
+# (donations-embed-react's integration test imports the built dist of
+# donations-embed-node, and donations-embed-node's bundle-size test
+# inspects its own dist/).
+test:node:
+  stage: test
+  image: node:25-alpine
+  cache:
+    key: "${CI_COMMIT_REF_SLUG}-pnpm"
+    paths:
+      - .pnpm-store/
+      - node_modules/
+      - node/donations-embed/node_modules/
+      - node/donations-embed-react/node_modules/
+      - node/donations-embed-node/node_modules/
+    policy: pull-push
+  before_script:
+    - apk add --no-cache git python3 make g++
+    - npm install -g pnpm@9
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm -r typecheck
+    - pnpm -r lint
+    # Build BEFORE test — react integration test needs node SDK built;
+    # node bundle-size test needs its own dist/ to stat.
+    - pnpm -r build
+    - pnpm -r test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["node/**/*", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["node/**/*", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"]
+    # On any release tag, ALL test jobs fire — defense in depth.
+    - <<: *tag_any_release
+
+# Python — uv-managed venv, ruff + pytest.
+test:python:
+  stage: test
+  image: python:3.13-alpine
+  before_script:
+    - apk add --no-cache git curl bash
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - cd python/donations-embed
+    - uv venv
+    - uv pip install -e ".[dev]"
+  script:
+    - cd python/donations-embed
+    - source .venv/bin/activate
+    - ruff check src tests
+    - pytest -v
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["python/**/*", "cross-sdk-fixtures/**/*"]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["python/**/*", "cross-sdk-fixtures/**/*"]
+    - <<: *tag_any_release
+
+# Go — go vet + gofmt + go test -race.
 test:go:
   stage: test
   image: golang:1.22-alpine
@@ -45,143 +154,217 @@ test:go:
     - go test ./... -race -count=1 -v
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: ["go/donations-embed/**/*"]
+      changes: ["go/**/*", "cross-sdk-fixtures/**/*"]
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes: ["go/donations-embed/**/*"]
-    - if: $CI_COMMIT_TAG =~ /^go\/donations-embed\/v/
+      changes: ["go/**/*", "cross-sdk-fixtures/**/*"]
+    - <<: *tag_any_release
 
-# ---------------------------------------------------------------------------
-# security:secrets-scan — gitleaks
+# ===========================================================================
+# Stage: security — stringent gates per package, fired on tag push only
+# ===========================================================================
 #
-# Runs on every push / MR / tag regardless of which subtree changed.
-# Catches any committed credential anywhere in the tree. --no-git scans
-# the working directory (the repo is shallow-cloned by default in CI;
-# --no-git avoids needing full history). --redact ensures any detected
-# secret is never echoed back into the public CI log.
-# ---------------------------------------------------------------------------
-security:secrets-scan:
-  stage: security
-  image: zricethezav/gitleaks:latest
-  script:
-    - gitleaks detect --source=. --no-git --redact -v --no-banner
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
+# Each security-gates job invokes the canonical ci/security-gates.sh
+# harness with a package directory argument. The harness auto-detects
+# package type and runs the appropriate gate set:
+#
+#   - Node:   secrets, license, path-leak, vendor-leak, vuln-scan,
+#             repro-build, sri-verify (embed only), sbom-verify (embed
+#             only), tarball-audit, tag-version-match
+#   - Python: secrets, license, path-leak, vendor-leak, vuln-scan,
+#             tarball-audit, tag-version-match
+#   - Go:     secrets, license, path-leak, vendor-leak, vuln-scan
+#             (govulncheck), repro-build, tag-version-match
+#
+# The TAG_VERSION_MATCH_PREFIX + TAG_VERSION_MATCH_SEPARATOR env vars
+# make the tag-version-match gate accept the public-mirror tag format
+# (e.g. `node/donations-embed/v1.0.0`) instead of the gate's default
+# `<pkg>-v` format.
 
-# ---------------------------------------------------------------------------
-# security:license-check — top-level LICENSE present + MIT
-# ---------------------------------------------------------------------------
-security:license-check:
+# Reusable base for Node security gates.
+.security_node_base:
   stage: security
-  image: alpine:latest
+  image: node:25-alpine
   before_script:
-    - apk add --no-cache grep
-  script:
-    - test -f LICENSE || { echo 'ERROR: LICENSE missing'; exit 1; }
-    - grep -q '^MIT License' LICENSE || { echo 'ERROR: LICENSE not MIT'; exit 1; }
-    - grep -q 'Copyright .* 1st Flock' LICENSE || { echo 'ERROR: LICENSE copyright not 1st Flock'; exit 1; }
-    - test -f README.md || { echo 'ERROR: README.md missing'; exit 1; }
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
+    - apk add --no-cache bash git openssl python3 py3-pip go
+    - go install github.com/gitleaks/gitleaks/v8@latest
+    - export PATH="${PATH}:$(go env GOPATH)/bin"
+    - npm install -g pnpm@9
+    - pnpm install --frozen-lockfile
 
-# ---------------------------------------------------------------------------
-# security:path-leak-scan — filesystem-path leaks
-#
-# Customers' machines never see /Users/, /home/, /root/, /private/var/...
-# A leak through the public mirror would expose dev-machine identity AND
-# make the SDK look amateurish. Hard fail.
-# ---------------------------------------------------------------------------
-security:path-leak-scan:
+security:node:donations-embed:
+  extends: .security_node_base
+  variables:
+    TAG_VERSION_MATCH_PREFIX: "node/donations-embed"
+    TAG_VERSION_MATCH_SEPARATOR: "/v"
+  script:
+    - bash ci/security-gates.sh node/donations-embed
+  rules:
+    - <<: *tag_node_donations_embed
+
+security:node:donations-embed-react:
+  extends: .security_node_base
+  variables:
+    TAG_VERSION_MATCH_PREFIX: "node/donations-embed-react"
+    TAG_VERSION_MATCH_SEPARATOR: "/v"
+  script:
+    - bash ci/security-gates.sh node/donations-embed-react
+  rules:
+    - <<: *tag_node_donations_embed_react
+
+security:node:donations-embed-node:
+  extends: .security_node_base
+  variables:
+    TAG_VERSION_MATCH_PREFIX: "node/donations-embed-node"
+    TAG_VERSION_MATCH_SEPARATOR: "/v"
+  script:
+    - bash ci/security-gates.sh node/donations-embed-node
+  rules:
+    - <<: *tag_node_donations_embed_node
+
+security:python:donations-embed:
   stage: security
-  image: alpine:latest
+  image: python:3.13-alpine
+  variables:
+    TAG_VERSION_MATCH_PREFIX: "python/donations-embed"
+    TAG_VERSION_MATCH_SEPARATOR: "/v"
   before_script:
-    - apk add --no-cache grep
+    - apk add --no-cache bash git openssl curl go nodejs npm
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - go install github.com/gitleaks/gitleaks/v8@latest
+    - export PATH="${PATH}:$(go env GOPATH)/bin"
+    - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
-    - |
-      # Scan customer-facing source + bundled docs. CI definition files
-      # (.gitlab-ci.yml, CI.md) are excluded by name — they contain the
-      # gate's own regex literal which would otherwise self-trip; they
-      # are CI metadata, not customer-shipped artifacts.
-      if grep -rEn '(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|/root/|/private/var/folders/)' \
-          --include='*.go' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
-          --include='*.py' --include='*.md' --include='*.mod' --include='*.toml' \
-          --include='*.json' --include='*.yaml' --include='*.yml' \
-          --exclude='.gitlab-ci.yml' --exclude='CI.md' \
-          --exclude-dir=.git . ; then
-        echo 'FAIL: filesystem path leak detected (see lines above)'
-        exit 1
-      fi
-    - echo 'path-leak-scan: clean'
+    - bash ci/security-gates.sh python/donations-embed
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
+    - <<: *tag_python_donations_embed
 
-# ---------------------------------------------------------------------------
-# security:vendor-leak-scan — third-party vendor name leaks
-#
-# Customers must see "1st Flock" everywhere — never NMI, Plaid,
-# Cloudflare, Anthropic, Stripe, Braintree, Adyen — outside of:
-#   1. URL strings (cdn.plaid.com, secure.nmi.com, plaid.com/docs etc).
-#   2. Source-code comments (// ... or # ... single-line; block comments
-#      are not currently filtered — keep block comments vendor-free).
-# Anything else fails the gate.
-# ---------------------------------------------------------------------------
-security:vendor-leak-scan:
-  stage: security
-  image: alpine:latest
-  before_script:
-    - apk add --no-cache grep
-  script:
-    - |
-      # CI definition files (.gitlab-ci.yml, CI.md) are excluded — they
-      # name the vendors as part of the gate definition itself.
-      VENDORS='\b(NMI|Plaid|Cloudflare|Anthropic|Stripe|Braintree|Adyen)\b'
-      HITS="$(grep -rEn "${VENDORS}" \
-        --include='*.go' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
-        --include='*.py' --include='*.md' \
-        --exclude='.gitlab-ci.yml' --exclude='CI.md' \
-        --exclude-dir=.git . 2>/dev/null \
-        | grep -vE '(secure\.nmi\.com|cdn\.plaid\.com|https://stripe\.com/docs|https://plaid\.com/docs)' \
-        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
-        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
-        || true)"
-      if [ -n "${HITS}" ]; then
-        echo 'FAIL: vendor-name leak in customer-facing context:'
-        echo "${HITS}"
-        exit 1
-      fi
-      echo 'vendor-leak-scan: clean'
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
-
-# ---------------------------------------------------------------------------
-# security:go-vuln — govulncheck against the Go subtree
-#
-# Hard fail on any high/critical advisory in the public Go dependency
-# tree (which for this SDK is the standard library only — but as soon
-# as a go-stdlib CVE lands the gate trips and any subsequent publish
-# stops). Scoped to `changes: go/donations-embed/**/*` to avoid running
-# on Node/Python-only commits.
-# ---------------------------------------------------------------------------
-security:go-vuln:
+security:go:donations-embed:
   stage: security
   image: golang:1.22-alpine
+  variables:
+    TAG_VERSION_MATCH_PREFIX: "go/donations-embed"
+    TAG_VERSION_MATCH_SEPARATOR: "/v"
   before_script:
-    - apk add --no-cache git
+    - apk add --no-cache bash git openssl python3 nodejs npm
+    - go install github.com/gitleaks/gitleaks/v8@latest
     - go install golang.org/x/vuln/cmd/govulncheck@latest
     - export PATH="${PATH}:$(go env GOPATH)/bin"
   script:
-    - cd go/donations-embed
-    - govulncheck ./...
+    - bash ci/security-gates.sh go/donations-embed
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: ["go/donations-embed/**/*"]
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes: ["go/donations-embed/**/*"]
-    - if: $CI_COMMIT_TAG =~ /^go\/donations-embed\/v/
+    - <<: *tag_go_donations_embed
+
+# ===========================================================================
+# Stage: publish — actual registry / proxy publishes
+# ===========================================================================
+#
+# Each publish job depends on its language's test job + its package's
+# security-gates job being green (defense in depth + correctness).
+
+# --- Node packages -> npm ---
+
+.publish_node_base:
+  stage: publish
+  image: node:25-alpine
+  before_script:
+    - apk add --no-cache git
+    - npm install -g pnpm@9
+    - pnpm install --frozen-lockfile
+
+publish:node:donations-embed:
+  extends: .publish_node_base
+  needs:
+    - test:node
+    - security:node:donations-embed
+  script:
+    - cd node/donations-embed
+    # NPM_TOKEN is set as a Masked + Protected CI variable in the project's
+    # CI/CD settings. The .npmrc is local to this job and never committed.
+    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+    - pnpm build
+    - pnpm publish --access public --no-git-checks
+    - rm -f .npmrc
+  rules:
+    - <<: *tag_node_donations_embed
+
+publish:node:donations-embed-react:
+  extends: .publish_node_base
+  needs:
+    - test:node
+    - security:node:donations-embed-react
+  script:
+    # Build the peer (donations-embed) first so any workspace deps
+    # the React wrapper resolves at build time exist on disk.
+    - cd node/donations-embed && pnpm build && cd "${CI_PROJECT_DIR}"
+    - cd node/donations-embed-react
+    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+    - pnpm build
+    - pnpm publish --access public --no-git-checks
+    - rm -f .npmrc
+  rules:
+    - <<: *tag_node_donations_embed_react
+
+publish:node:donations-embed-node:
+  extends: .publish_node_base
+  needs:
+    - test:node
+    - security:node:donations-embed-node
+  script:
+    - cd node/donations-embed-node
+    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+    - pnpm build
+    - pnpm publish --access public --no-git-checks
+    - rm -f .npmrc
+  rules:
+    - <<: *tag_node_donations_embed_node
+
+# --- Python -> PyPI ---
+
+publish:python:donations-embed:
+  stage: publish
+  image: python:3.13-alpine
+  needs:
+    - test:python
+    - security:python:donations-embed
+  before_script:
+    - apk add --no-cache git curl bash
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - python3 -m pip install --upgrade build twine
+  script:
+    - cd python/donations-embed
+    - python3 -m build
+    # TWINE_USERNAME is the literal string `__token__` for PyPI tokens;
+    # TWINE_PASSWORD is the actual PYPI_TOKEN CI variable. Both come
+    # from environment so the password never appears in the script log.
+    - TWINE_USERNAME=__token__ TWINE_PASSWORD="${PYPI_TOKEN}" twine upload dist/*
+  rules:
+    - <<: *tag_python_donations_embed
+
+# --- Go -> proxy.golang.org ---
+#
+# Go modules are pulled DIRECTLY from the git tag by proxy.golang.org
+# on first `go get`. There is no separate publish artifact. This job
+# exists so the publish pipeline reports a green box for the Go SDK
+# on tag push, and so a future operator can wire optional checks (e.g.
+# announce to a Slack channel) here without restructuring the pipeline.
+
+publish:go:donations-embed:
+  stage: publish
+  image: golang:1.22-alpine
+  needs:
+    - test:go
+    - security:go:donations-embed
+  before_script:
+    - apk add --no-cache git
+  script:
+    - cd go/donations-embed
+    - go vet ./...
+    - go build ./...
+    - go test ./... -race -count=1
+    - 'echo "PUBLISHED: go get gitlab.com/1st-flock/donations/go/donations-embed@${CI_COMMIT_TAG##*/}"'
+    - 'echo "Tag: ${CI_COMMIT_TAG}"'
+    - 'echo "proxy.golang.org will resolve this on first consumer fetch."'
+  rules:
+    - <<: *tag_go_donations_embed

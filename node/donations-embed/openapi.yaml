@@ -1,0 +1,2530 @@
+openapi: 3.1.0
+info:
+  title: 1stFlock Donations Embed API
+  version: 1.0.0
+  summary: Embeddable church-donation flow + server-side donation, recurring, and webhook management.
+  description: |
+    The Donations Embed API powers four caller cohorts:
+
+    - **Browser** — the embeddable web component (`@1st-flock/donations-embed`).
+      Authenticated with a publishable key (`pk_live_*` / `pk_test_*`) plus an
+      Origin header that must match the key's allowlist. Calls these endpoints
+      directly from the donor's browser.
+    - **Customer SDK** — server-to-server SDKs in TypeScript, Python, and Go.
+      Authenticated with a secret key (`sk_live_*` / `sk_test_*`) over `Authorization: Bearer`.
+    - **Hub** — the customer-facing dashboard inside the 1stFlock account portal.
+      Authenticated with the existing user session cookie + RBAC.
+    - **Admin** — super-admin platform configuration. Same session cookie as
+      the Hub cohort, with an additional super-admin RBAC scope.
+
+    All monetary values are integer cents. All identifiers returned by the API
+    are vendor-neutral (`processor_transaction_id`, `processor_refund_id`,
+    `processor_subscription_id`); the underlying gateway is an implementation
+    detail and may change without notice.
+
+    Webhooks are delivered with at-least-once semantics and an `Flock-Signature`
+    header (HMAC-SHA256 of `<unix_ts>.<raw_body>`). Customers must dedupe by
+    `Flock-Event-Id` and verify signatures before processing.
+  contact:
+    name: 1stFlock Developer Support
+    url: https://docs.1stflock.com/donations-embed
+    email: developers@1stflock.com
+  license:
+    name: UNLICENSED
+    url: https://1stflock.com/legal/sdk-terms
+  termsOfService: https://1stflock.com/legal/terms
+
+servers:
+  - url: https://api.1stflock.com
+    description: Production
+  - url: https://api.sandbox.1stflock.com
+    description: Sandbox (test mode only)
+
+tags:
+  - name: Browser
+    description: |
+      Browser-cohort endpoints called from the embeddable web component.
+      Authenticate with `X-Flock-Pk: pk_(live|test)_…` and a browser `Origin`
+      header that is on the key's allowlist. CORS preflight is enforced by
+      the same allowlist.
+  - name: Customer SDK
+    description: |
+      Server-to-server endpoints for managing donations, recurring schedules,
+      refunds, and webhook test deliveries. Authenticate with
+      `Authorization: Bearer sk_(live|test)_…`. Rate limit: 1000 requests/min
+      per (sk, source IP).
+  - name: Hub
+    description: |
+      Hub-cohort endpoints called from the 1stFlock account portal.
+      Authenticate with the existing user session cookie + appropriate RBAC.
+      These endpoints are not exposed to public SDKs and are documented here
+      so the spec is the single source of truth for the entire surface.
+  - name: Admin
+    description: |
+      Super-admin endpoints for platform-wide pricing, processor cost
+      bookkeeping, and aggregate volume reporting. Same session cookie as
+      Hub, plus a super-admin RBAC scope. Never exposed to customer-scoped
+      sessions.
+  - name: Webhooks
+    description: |
+      Outbound HTTP callbacks delivered to customer-configured endpoints.
+      All events share the canonical envelope and signing scheme.
+
+x-cohorts:
+  browser: { auth: pkBearer }
+  sdk: { auth: skBearer }
+  hub: { auth: userSession }
+  admin: { auth: userSession, scopes: [super_admin] }
+
+paths:
+  # ---------------------------------------------------------------------------
+  # Browser cohort
+  # ---------------------------------------------------------------------------
+  /v1/embed/health:
+    get:
+      tags: [Browser]
+      summary: Liveness probe
+      description: |
+        Unauthenticated liveness check. Used by the embed bootstrap to verify
+        connectivity before mounting the donor flow. Returns `{"status":"ok"}`
+        when the API is reachable; never returns a non-2xx status code under
+        normal operation.
+      operationId: getEmbedHealth
+      security: []
+      responses:
+        '200':
+          description: API is reachable.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                required: [status]
+              examples:
+                ok:
+                  value: { status: ok }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /v1/embed/config:
+    get:
+      tags: [Browser]
+      summary: Fetch embed configuration
+      description: |
+        Returns the organization profile, theme JSON, suggested amounts, fund
+        list, fee rates, and the tokenization public key that the embed needs
+        to render the donor flow. Cached at the edge for 60 seconds.
+      operationId: getEmbedConfig
+      security:
+        - pkBearer: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+      responses:
+        '200':
+          description: Embed configuration for the authenticated organization.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmbedConfigResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /v1/embed/funds:
+    get:
+      tags: [Browser]
+      summary: List donation-eligible funds
+      description: |
+        Returns active, donation-eligible funds for the authenticated
+        organization. Used by the fund picker. Cached at the edge.
+      operationId: listEmbedFunds
+      security:
+        - pkBearer: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+      responses:
+        '200':
+          description: Fund list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Fund' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/embed/sessions:
+    post:
+      tags: [Browser]
+      summary: Start a donation session
+      description: |
+        Creates a stateful session for an in-progress donor flow and returns
+        the tokenization public key plus, when ACH is requested, a
+        bank-link initialization token. The session ID doubles as the
+        idempotency key for confirm. Sessions expire 30 minutes after creation.
+      operationId: createEmbedSession
+      security:
+        - pkBearer: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionCreateRequest' }
+            examples:
+              card_only:
+                summary: Card-only flow
+                value:
+                  draft_amount_cents: 5000
+                  draft_fund_ids:
+                    - 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001
+                  ach: false
+              ach:
+                summary: Card + ACH flow
+                value:
+                  draft_amount_cents: 25000
+                  ach: true
+      responses:
+        '200':
+          description: Session created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionCreatedResponse' }
+              examples:
+                card:
+                  value:
+                    session_id: 4f6d3a36-2a55-4f11-bdc8-2a2a4a95b001
+                    expires_at: '2026-04-25T18:30:00Z'
+                    card_tokenization_public_key: pk_collect_xxxxxxxxxxxxx
+                    bank_link_token: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/embed/sessions/{session_id}/confirm:
+    post:
+      tags: [Browser]
+      summary: Confirm and submit a tokenized payment
+      description: |
+        Submits the tokenized payment for the named session. Returns the
+        finalized donation on success. Returns `402` with a structured
+        decline payload when the donor's payment is declined or the
+        gateway returns a soft failure. Returns `410` once the session
+        has expired or terminally failed.
+
+        This call is idempotent on `session_id`: replaying with the same
+        session ID returns the same `donation_id` and never double-charges.
+      operationId: confirmEmbedSession
+      security:
+        - pkBearer: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - in: path
+          name: session_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmPayload' }
+            examples:
+              card_one_time:
+                summary: One-time card donation
+                value:
+                  donor:
+                    name: Sam Donor
+                    email: sam@example.com
+                    address:
+                      line1: 123 Main St
+                      city: Austin
+                      state: TX
+                      postal_code: '78701'
+                      country: US
+                  allocations:
+                    - { fund_id: 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001, amount_cents: 5000 }
+                  frequency: one_time
+                  cover_fees: true
+                  payment:
+                    type: card
+                    card_token: tok_collect_visa_4242_xxxxx
+              ach_monthly:
+                summary: Recurring ACH donation
+                value:
+                  donor:
+                    name: Sam Donor
+                    email: sam@example.com
+                  allocations:
+                    - { fund_id: 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001, amount_cents: 25000 }
+                  frequency: monthly
+                  recurring_schedule:
+                    interval: monthly
+                    interval_count: 1
+                    start_date: '2026-05-01'
+                  cover_fees: false
+                  payment:
+                    type: ach
+                    bank_public_token: public-sandbox-xxxxx
+                    bank_account_id: acct_xxxxx
+      responses:
+        '200':
+          description: Payment succeeded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmResponse' }
+              examples:
+                completed:
+                  value:
+                    confirmation_id: don_8a1b9c4d
+                    donation_id: 8a1b9c4d-1234-4321-9abc-def012345678
+                    base_amount_cents: 5000
+                    fee_cents: 175
+                    amount_charged_cents: 5175
+                    payment_method:
+                      type: card
+                      last4: '4242'
+                      brand: visa
+                    recurring_id: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '402':
+          description: Payment declined or processor failure.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmFailure' }
+              examples:
+                card_declined:
+                  value:
+                    error_code: card_declined
+                    user_message: Your card was declined. Please try another.
+                    retryable: true
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  # ---------------------------------------------------------------------------
+  # Customer SDK cohort
+  # ---------------------------------------------------------------------------
+  /v1/embed/donations:
+    get:
+      tags: [Customer SDK]
+      summary: List donations
+      description: |
+        Returns donations for the authenticated organization, ordered by
+        `(created_at DESC, id DESC)`. Cursor-paginated. Page size is capped
+        at 200. Use `next_cursor` from the response in the next call's
+        `cursor` query parameter.
+      operationId: listDonations
+      security:
+        - skBearer: []
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string }
+          description: Opaque cursor returned in a previous response's `next_cursor`.
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: fund_id
+          schema: { type: string, format: uuid }
+          description: Filter to donations with at least one allocation to this fund.
+        - in: query
+          name: donor_email
+          schema: { type: string, format: email }
+          description: Filter to donations from a specific donor email.
+      responses:
+        '200':
+          description: Page of donations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DonationListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/embed/donations/{donation_id}:
+    get:
+      tags: [Customer SDK]
+      summary: Get a single donation
+      description: |
+        Returns the full donation record. Cross-organization access collapses
+        to `404` so the response cannot be used to confirm whether a UUID
+        belongs to another tenant.
+      operationId: getDonation
+      security:
+        - skBearer: []
+      parameters:
+        - in: path
+          name: donation_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Donation detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Donation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/embed/donations/{donation_id}/refund:
+    post:
+      tags: [Customer SDK]
+      summary: Refund a donation
+      description: |
+        Issues a full or partial refund. Idempotent: a second call against an
+        already-refunded donation returns the existing refund record without
+        contacting the gateway again. Pass `Idempotency-Key` to dedupe
+        retries originating from the customer's side.
+      operationId: refundDonation
+      security:
+        - skBearer: []
+      parameters:
+        - in: path
+          name: donation_id
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundRequest' }
+            examples:
+              full_refund:
+                value: {}
+              partial_refund:
+                value:
+                  amount_cents: 1000
+                  reason: Donor requested adjustment
+      responses:
+        '200':
+          description: Refund issued (or returned from idempotent replay).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefundResponse' }
+              examples:
+                refunded:
+                  value:
+                    donation_id: 8a1b9c4d-1234-4321-9abc-def012345678
+                    refund_amount_cents: 1000
+                    refunded_at: '2026-04-25T18:35:00Z'
+                    processor_refund_id: ref_8a1b9c4d
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/embed/recurring:
+    get:
+      tags: [Customer SDK]
+      summary: List recurring schedules
+      description: |
+        Returns recurring donation schedules for the authenticated
+        organization, ordered by `(created_at DESC, id DESC)`.
+      operationId: listRecurring
+      security:
+        - skBearer: []
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [active, paused, cancelled]
+          description: Filter by SDK-canonical status.
+      responses:
+        '200':
+          description: Page of recurring schedules.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecurringListResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /v1/embed/recurring/{recurring_id}/cancel:
+    post:
+      tags: [Customer SDK]
+      summary: Cancel a recurring schedule
+      description: |
+        Cancels the schedule on the gateway and marks it cancelled. Idempotent:
+        a second call returns `already_cancelled: true` without re-emitting
+        a webhook event.
+      operationId: cancelRecurring
+      security:
+        - skBearer: []
+      parameters:
+        - in: path
+          name: recurring_id
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Cancel acknowledged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecurringCancelResponse' }
+              examples:
+                first_cancel:
+                  value:
+                    id: 5b2c8e10-1ed0-4f0c-bb8a-1234567890ab
+                    status: cancelled
+                idempotent_replay:
+                  value:
+                    id: 5b2c8e10-1ed0-4f0c-bb8a-1234567890ab
+                    status: cancelled
+                    already_cancelled: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/embed/webhooks/test:
+    post:
+      tags: [Customer SDK]
+      summary: Fire a synthetic webhook event
+      description: |
+        Queues a synthetic event of the requested type for delivery to the
+        organization's enabled webhook endpoint. The payload's
+        `data.object.synthetic` flag is `true` so customer code can branch
+        on it and skip downstream processing during integration testing.
+      operationId: testWebhook
+      security:
+        - skBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookTestRequest' }
+            examples:
+              completed:
+                value: { event_type: donation.completed }
+      responses:
+        '200':
+          description: Synthetic event queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookTestResponse' }
+              examples:
+                queued:
+                  value: { event_id: evt_test_a1b2c3d4e5f6, queued: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  # ---------------------------------------------------------------------------
+  # Hub cohort
+  # ---------------------------------------------------------------------------
+  /v1/embed/keys:
+    get:
+      tags: [Hub]
+      summary: List API key pairs
+      description: |
+        Returns all active key pairs for the organization. Secret keys (`sk_…`)
+        are never returned here — they are only revealed once at creation
+        time on `POST /v1/embed/keys`.
+      operationId: listKeys
+      security:
+        - userSession: []
+      responses:
+        '200':
+          description: Key pairs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/KeyPair' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Hub]
+      summary: Create a new key pair
+      description: |
+        Generates a new (`pk`, `sk`) pair. The `secret_key` is included in
+        the response only on this call; subsequent reads omit it. Customers
+        must store the secret immediately or rotate to obtain a new one.
+      operationId: createKey
+      security:
+        - userSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KeyPairCreate' }
+            examples:
+              live:
+                value: { name: My production site, environment: live }
+      responses:
+        '201':
+          description: Key pair created. `secret_key` is shown only once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KeyPairWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/embed/keys/{key_id}/rotate:
+    post:
+      tags: [Hub]
+      summary: Rotate a key pair
+      description: |
+        Issues a new (`pk`, `sk`) for the same name and environment, returns
+        the new secret once, and keeps the previous pair valid for 24 hours
+        as a grace window so deployed integrations can roll over.
+      operationId: rotateKey
+      security:
+        - userSession: []
+      parameters:
+        - in: path
+          name: key_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Rotation succeeded. The new `secret_key` is shown only once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KeyPairWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/embed/keys/{key_id}:
+    delete:
+      tags: [Hub]
+      summary: Revoke a key pair
+      description: |
+        Revokes the key pair immediately. Subsequent requests authenticated
+        with either half return `401`. There is no grace window for delete;
+        use rotate for a 24-hour rollover instead.
+      operationId: revokeKey
+      security:
+        - userSession: []
+      parameters:
+        - in: path
+          name: key_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Revoked.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/embed/keys/{key_id}/origins:
+    get:
+      tags: [Hub]
+      summary: List origin allowlist entries for a key
+      operationId: listKeyOrigins
+      security:
+        - userSession: []
+      parameters:
+        - in: path
+          name: key_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Origin patterns allowed for this key.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OriginAllowlistEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Hub]
+      summary: Replace the origin allowlist for a key
+      description: |
+        Atomically replaces the allowlist for the named key with the supplied
+        set. Each entry must match `^(\*\.)?[A-Za-z0-9.-]+(:\*|:\d+)?$` —
+        e.g. `donations.example.org`, `*.example.org`, `localhost:3000`.
+      operationId: replaceKeyOrigins
+      security:
+        - userSession: []
+      parameters:
+        - in: path
+          name: key_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: '#/components/schemas/OriginAllowlistEntry' }
+            examples:
+              two_entries:
+                value:
+                  - { origin_pattern: 'donations.example.org' }
+                  - { origin_pattern: '*.example.org' }
+      responses:
+        '200':
+          description: New allowlist.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OriginAllowlistEntry' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/embed/theme:
+    get:
+      tags: [Hub]
+      summary: Read theme JSON
+      operationId: getTheme
+      security:
+        - userSession: []
+      responses:
+        '200':
+          description: Theme JSON.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThemeJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Hub]
+      summary: Replace theme JSON
+      operationId: replaceTheme
+      security:
+        - userSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ThemeJson' }
+      responses:
+        '200':
+          description: Updated theme JSON.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ThemeJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/embed/webhooks:
+    get:
+      tags: [Hub]
+      summary: Read webhook endpoint configuration
+      description: |
+        Returns the organization's configured webhook endpoint, including
+        the subscribed event types and the enabled flag. The signing secret
+        is never returned here; it is revealed once on creation/rotation.
+      operationId: getWebhookEndpoint
+      security:
+        - userSession: []
+      responses:
+        '200':
+          description: Webhook endpoint configuration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Hub]
+      summary: Create or replace the webhook endpoint configuration
+      description: |
+        Creates the endpoint if it does not exist, or replaces the existing
+        configuration. The signing secret is regenerated when the URL
+        changes; it is returned once in the response.
+      operationId: replaceWebhookEndpoint
+      security:
+        - userSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEndpointInput' }
+            examples:
+              all_events:
+                value:
+                  url: https://hooks.example.org/1stflock
+                  events:
+                    - donation.completed
+                    - donation.refunded
+                    - recurring.cancelled
+                  enabled: true
+      responses:
+        '200':
+          description: Webhook endpoint with the (one-shot) signing secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookEndpointWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/embed/webhooks/deliveries:
+    get:
+      tags: [Hub]
+      summary: List webhook delivery attempts
+      description: |
+        Returns a paginated history of webhook delivery attempts for the
+        organization's endpoint. Used by the Webhooks tab to surface delivery
+        health, response codes, latency, and retry counts.
+      operationId: listWebhookDeliveries
+      security:
+        - userSession: []
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: event_type
+          schema: { type: string }
+          description: Filter by event type (e.g. `donation.completed`).
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [pending, succeeded, failed, retrying]
+      responses:
+        '200':
+          description: Page of delivery attempts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryListResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/embed/compliance/saq-a.pdf:
+    get:
+      tags: [Hub]
+      summary: Download a pre-filled SAQ A PDF
+      description: |
+        Returns the latest pre-filled PCI DSS SAQ A v4 PDF for the
+        organization. The document is regenerated on demand from the
+        organization profile and persists no PII outside the response body.
+      operationId: downloadSaqA
+      security:
+        - userSession: []
+      responses:
+        '200':
+          description: SAQ A PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/embed/analytics/volume:
+    get:
+      tags: [Hub]
+      summary: Donation volume time series
+      description: |
+        Returns per-day donation volume for the requested window. Used by
+        the Analytics tab on the Hub.
+      operationId: getVolumeAnalytics
+      security:
+        - userSession: []
+      parameters:
+        - in: query
+          name: window
+          schema:
+            type: string
+            enum: [30d, 90d, 365d]
+            default: 30d
+      responses:
+        '200':
+          description: Daily volume series.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VolumeAnalyticsResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/embed/analytics/conversion:
+    get:
+      tags: [Hub]
+      summary: Donor flow conversion funnel
+      description: |
+        Returns the funnel from `opened → step-2 → … → completed` over the
+        requested window. Used by the Analytics tab on the Hub.
+      operationId: getConversionAnalytics
+      security:
+        - userSession: []
+      parameters:
+        - in: query
+          name: window
+          schema:
+            type: string
+            enum: [30d, 90d, 365d]
+            default: 30d
+      responses:
+        '200':
+          description: Conversion funnel.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversionAnalyticsResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------------------------------------------------------------------
+  # Admin cohort
+  # ---------------------------------------------------------------------------
+  /v1/admin/embed/pricing:
+    get:
+      tags: [Admin]
+      summary: Read customer-facing pricing
+      operationId: getAdminPricing
+      security:
+        - userSession: [super_admin]
+      responses:
+        '200':
+          description: Pricing.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPricing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Admin]
+      summary: Replace customer-facing pricing
+      operationId: replaceAdminPricing
+      security:
+        - userSession: [super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminPricing' }
+      responses:
+        '200':
+          description: Updated pricing.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPricing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/admin/embed/processor-costs:
+    get:
+      tags: [Admin]
+      summary: Read internal processor cost figures
+      description: |
+        Returns the platform's internal-only cost figures used for the
+        gross/net toggle on the admin dashboard. Never exposed to
+        customer-scoped sessions.
+      operationId: getAdminProcessorCosts
+      security:
+        - userSession: [super_admin]
+      responses:
+        '200':
+          description: Processor costs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProcessorCosts' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Admin]
+      summary: Replace internal processor cost figures
+      operationId: replaceAdminProcessorCosts
+      security:
+        - userSession: [super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminProcessorCosts' }
+      responses:
+        '200':
+          description: Updated processor costs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProcessorCosts' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /v1/admin/embed/volume:
+    get:
+      tags: [Admin]
+      summary: Platform-wide volume counter
+      description: |
+        Drives the admin-page dashboard counter. `mode=net` subtracts the
+        per-donation processor costs and prorated monthly platform cost
+        from gross volume.
+      operationId: getAdminVolume
+      security:
+        - userSession: [super_admin]
+      parameters:
+        - in: query
+          name: window
+          required: true
+          schema:
+            type: string
+            enum: [30d, 90d, 365d]
+        - in: query
+          name: mode
+          required: true
+          schema:
+            type: string
+            enum: [gross, net]
+      responses:
+        '200':
+          description: Aggregated volume.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminVolumeResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+# ---------------------------------------------------------------------------
+# Outbound webhooks
+# ---------------------------------------------------------------------------
+webhooks:
+  donation.created:
+    post:
+      tags: [Webhooks]
+      operationId: webhookDonationCreated
+      summary: Donor opened a flow
+      description: |
+        Fires when a donor opens the embed and a session is created. The
+        envelope's `data.object` reflects the SESSION (no donation row exists
+        yet). Correlate to the eventual `donation.completed` event via the
+        donation ID returned by `/sessions/{id}/confirm`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_DonationCreated' }
+            examples:
+              created:
+                value:
+                  id: evt_8K2zQ9mPqR4w
+                  type: donation.created
+                  created: 1717881421
+                  live_mode: true
+                  data:
+                    object:
+                      session_id: 4f6d3a36-2a55-4f11-bdc8-2a2a4a95b001
+                      organization_id: 7c8d9e10-1234-4321-9abc-def012345678
+                      amount_cents: 5000
+                      fund_ids:
+                        - 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  donation.completed:
+    post:
+      tags: [Webhooks]
+      operationId: webhookDonationCompleted
+      summary: Donation succeeded
+      description: |
+        Fires after the gateway confirms a successful charge.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_DonationCompleted' }
+            examples:
+              completed:
+                value:
+                  id: evt_KqR4w8K2zQ9m
+                  type: donation.completed
+                  created: 1717881425
+                  live_mode: true
+                  data:
+                    object:
+                      id: 8a1b9c4d-1234-4321-9abc-def012345678
+                      confirmation_id: don_8a1b9c4d
+                      donor: { name: Sam Donor, email: sam@example.com }
+                      gross_amount_cents: 5175
+                      fee_amount_cents: 175
+                      net_amount_cents: 5000
+                      payment_method: { type: card, last4: '4242', brand: visa }
+                      processor_transaction_id: txn_aaaaaaaa
+                      status: completed
+                      created_at: '2026-04-25T18:30:25Z'
+                      funds:
+                        - { fund_id: 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001, amount_cents: 5000 }
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  donation.failed:
+    post:
+      tags: [Webhooks]
+      operationId: webhookDonationFailed
+      summary: Donation failed
+      description: |
+        Fires when the gateway declines the charge or a transient error
+        causes the flow to terminate before completion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_DonationFailed' }
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  donation.refunded:
+    post:
+      tags: [Webhooks]
+      operationId: webhookDonationRefunded
+      summary: Donation refunded
+      description: |
+        Fires after a successful refund (full or partial). The
+        `refund_amount_cents` field reflects the amount actually returned
+        to the donor; `refund_transaction_id` is the gateway-side identifier.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_DonationRefunded' }
+            examples:
+              refunded:
+                value:
+                  id: evt_R9mPqR4w8K2z
+                  type: donation.refunded
+                  created: 1717881521
+                  live_mode: true
+                  data:
+                    object:
+                      id: 8a1b9c4d-1234-4321-9abc-def012345678
+                      confirmation_id: don_8a1b9c4d
+                      donor: { name: Sam Donor, email: sam@example.com }
+                      gross_amount_cents: 5175
+                      fee_amount_cents: 175
+                      net_amount_cents: 5000
+                      payment_method: { type: card, last4: '4242', brand: visa }
+                      processor_transaction_id: txn_aaaaaaaa
+                      status: refunded
+                      created_at: '2026-04-25T18:30:25Z'
+                      funds:
+                        - { fund_id: 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001, amount_cents: 5000 }
+                      refund_amount_cents: 5175
+                      refund_transaction_id: ref_8a1b9c4d
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  recurring.activated:
+    post:
+      tags: [Webhooks]
+      operationId: webhookRecurringActivated
+      summary: Recurring schedule activated
+      description: |
+        Fires when a new recurring schedule is created and the first charge
+        succeeds. The `data.donation` field contains the underlying first
+        charge so customers can correlate without an additional fetch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_RecurringActivated' }
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  recurring.payment_succeeded:
+    post:
+      tags: [Webhooks]
+      operationId: webhookRecurringPaymentSucceeded
+      summary: Recurring cycle billed
+      description: |
+        Fires after each successful periodic charge. Includes the underlying
+        donation so customers can persist a per-cycle record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_RecurringPaymentSucceeded' }
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  recurring.payment_failed:
+    post:
+      tags: [Webhooks]
+      operationId: webhookRecurringPaymentFailed
+      summary: Recurring cycle failed
+      description: |
+        Fires when a periodic charge fails. The gateway will retry on its
+        own schedule; subsequent attempts may emit
+        `recurring.payment_succeeded` or, after exhaustion, an additional
+        `recurring.payment_failed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_RecurringPaymentFailed' }
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  recurring.cancelled:
+    post:
+      tags: [Webhooks]
+      operationId: webhookRecurringCancelled
+      summary: Recurring schedule cancelled
+      description: |
+        Fires when a recurring schedule is cancelled, either by the
+        customer via the SDK / hub or by the donor via the embed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_RecurringCancelled' }
+            examples:
+              cancelled:
+                value:
+                  id: evt_zQ9mPqR4w8K2
+                  type: recurring.cancelled
+                  created: 1717881621
+                  live_mode: true
+                  data:
+                    object:
+                      recurring_id: 5b2c8e10-1ed0-4f0c-bb8a-1234567890ab
+                      processor_subscription_id: sub_xxxxxxxx
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+  key.frozen:
+    post:
+      tags: [Webhooks]
+      operationId: webhookKeyFrozen
+      summary: Key pair frozen by automatic protection
+      description: |
+        Fires when a key pair is automatically frozen by card-testing
+        detection. The customer should rotate the affected key, investigate
+        the source of the abusive traffic, and request manual unfreezing
+        from 1stFlock support after remediation.
+
+        This event is emitted in addition to whatever event the abusive
+        traffic itself triggered (e.g. repeated `donation.failed`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent_KeyFrozen' }
+            examples:
+              frozen:
+                value:
+                  id: evt_kf_9mPqR4w8K2zQ
+                  type: key.frozen
+                  created: 1717881721
+                  live_mode: true
+                  data:
+                    object:
+                      key_pair_id: 7c8d9e10-1234-4321-9abc-def012345678
+                      pk_prefix: pk_live_a1b2c3d4
+                      reason: card_testing_detected
+                      decline_count_window: 50
+                      window_seconds: 60
+                      frozen_at: '2026-04-25T18:35:00Z'
+      responses:
+        '2XX':
+          description: Customer endpoint acknowledged delivery.
+
+# ---------------------------------------------------------------------------
+# Components
+# ---------------------------------------------------------------------------
+components:
+  securitySchemes:
+    pkBearer:
+      type: apiKey
+      in: header
+      name: X-Flock-Pk
+      description: |
+        Browser-cohort publishable key. Format: `pk_(live|test)_<random>`.
+        The browser must additionally send an `Origin` request header that
+        matches one of the patterns on the key's allowlist; mismatched
+        origins return `403`.
+    skBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: sk_live_… | sk_test_…
+      description: |
+        Customer SDK secret key. Format: `sk_(live|test)_<lookup_prefix>_<secret>`.
+        Server-to-server only — never expose to a browser.
+    userSession:
+      type: apiKey
+      in: cookie
+      name: session
+      description: |
+        Hub and Admin cohorts use the existing 1stFlock account portal
+        session cookie. Admin endpoints additionally require the
+        `super_admin` RBAC scope; the cohort attempting an admin call
+        without that scope receives `403`.
+
+  parameters:
+    OriginHeader:
+      in: header
+      name: Origin
+      required: true
+      description: |
+        The browser-supplied `Origin` header. Must match a pattern on the
+        publishable key's allowlist; otherwise the request is rejected
+        with `403`.
+      schema:
+        type: string
+        example: https://donations.example.org
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: |
+        Client-supplied idempotency key. Replaying a request with the same
+        key returns the original response without performing the action a
+        second time.
+      schema:
+        type: string
+        maxLength: 255
+
+  responses:
+    BadRequest:
+      description: The request is malformed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            bad_cursor:
+              value: { code: invalid_cursor, message: invalid cursor }
+    Unauthorized:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            missing_pk:
+              value: { code: unauthorized, message: missing X-Flock-Pk header }
+            invalid_sk:
+              value: { code: unauthorized, message: unknown or revoked sk }
+    Forbidden:
+      description: |
+        The credentials are valid but the action is not allowed. Common
+        causes: origin not on the key's allowlist, key pair frozen by
+        automatic protection, or the user lacks the required RBAC scope.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            origin_blocked:
+              value: { code: forbidden, message: origin not allowlisted for this key }
+            key_frozen:
+              value: { code: forbidden, message: key pair is frozen — contact support }
+    NotFound:
+      description: The resource does not exist (or is not visible to the caller).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            donation_not_found:
+              value: { code: not_found, message: donation not found }
+    Conflict:
+      description: The request conflicts with the current resource state.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            no_endpoint:
+              value: { code: conflict, message: no enabled webhook endpoint configured }
+    Gone:
+      description: The session expired or terminally failed; restart the flow.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            session_expired:
+              value: { code: session_expired, message: session expired }
+    ValidationError:
+      description: The request body failed schema validation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            recurring_required:
+              value:
+                code: validation_error
+                message: 'recurring_schedule is required when frequency != ''one_time'''
+                details:
+                  loc: [body, recurring_schedule]
+    RateLimited:
+      description: |
+        Per-(key, IP) rate limit exceeded. Retry after the duration
+        indicated by the `Retry-After` header. Browser-cohort limit:
+        60 req/min. SDK-cohort limit: 1000 req/min.
+      headers:
+        Retry-After:
+          description: Seconds the caller should wait before retrying.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            rate_limited:
+              value: { code: rate_limited, message: rate limit exceeded }
+    BadGateway:
+      description: The upstream payment processor returned an error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            processor_error:
+              value: { code: processor_error, message: refund processor error }
+    ServiceUnavailable:
+      description: Required platform configuration is missing or unavailable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            no_pricing:
+              value: { code: not_configured, message: platform pricing not configured }
+
+  schemas:
+    # -- Generic error ---------------------------------------------------------
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable, machine-readable identifier.
+          example: invalid_cursor
+        message:
+          type: string
+          description: Human-readable description of the error.
+          example: invalid cursor
+        details:
+          type: object
+          additionalProperties: true
+          description: Optional, error-specific extra data.
+
+    # -- Browser-cohort schemas -----------------------------------------------
+    Fund:
+      type: object
+      additionalProperties: false
+      required: [id, name, is_default]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        is_default: { type: boolean }
+
+    Org:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        logo_url:
+          type: [string, 'null']
+          format: uri
+
+    Tax:
+      type: object
+      additionalProperties: false
+      required: [deductible]
+      properties:
+        ein:
+          type: [string, 'null']
+        deductible:
+          type: boolean
+
+    Rates:
+      type: object
+      additionalProperties: false
+      required: [card_pct, card_fixed_cents, ach_pct, ach_fixed_cents]
+      properties:
+        card_pct:
+          type: number
+          format: double
+          description: Card percentage as a fraction (e.g. `0.029` for 2.9%).
+        card_fixed_cents: { type: integer, minimum: 0 }
+        ach_pct:
+          type: number
+          format: double
+        ach_fixed_cents: { type: integer, minimum: 0 }
+        ach_cap_cents:
+          type: [integer, 'null']
+          minimum: 0
+
+    EmbedConfigResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - organization
+        - theme
+        - suggested_amounts_cents
+        - frequencies
+        - funds
+        - rates
+        - card_tokenization_public_key
+        - tax
+      properties:
+        organization: { $ref: '#/components/schemas/Org' }
+        theme:
+          type: object
+          additionalProperties: true
+          description: Hub-edited theme JSON; see the theme editor schema.
+        suggested_amounts_cents:
+          type: array
+          items: { type: integer, minimum: 1 }
+          description: Default amount chips, in cents.
+        frequencies:
+          type: array
+          items:
+            type: string
+            enum: [one_time, weekly, monthly, annual]
+        funds:
+          type: array
+          items: { $ref: '#/components/schemas/Fund' }
+        rates: { $ref: '#/components/schemas/Rates' }
+        card_tokenization_public_key:
+          type: string
+          description: Tokenization public key for the embedded card form.
+        tax: { $ref: '#/components/schemas/Tax' }
+
+    SessionCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        draft_amount_cents:
+          type: [integer, 'null']
+          minimum: 0
+          description: Amount the donor pre-selected before opening the form.
+        draft_fund_ids:
+          type: [array, 'null']
+          items: { type: string, format: uuid }
+          description: Funds the donor pre-selected before opening the form.
+        ach:
+          type: boolean
+          default: false
+          description: Set to `true` to also vend an ACH bank-link token.
+
+    SessionCreatedResponse:
+      type: object
+      additionalProperties: false
+      required: [session_id, expires_at, card_tokenization_public_key]
+      properties:
+        session_id: { type: string, format: uuid }
+        expires_at: { type: string, format: date-time }
+        card_tokenization_public_key:
+          type: string
+          description: Tokenization public key for the embedded card form.
+        bank_link_token:
+          type: [string, 'null']
+          description: ACH bank-link initialization token; null when `ach=false`.
+
+    ConfirmAddress:
+      type: object
+      additionalProperties: false
+      required: [line1, city, state, postal_code, country]
+      properties:
+        line1: { type: string }
+        line2:
+          type: [string, 'null']
+        city: { type: string }
+        state: { type: string }
+        postal_code: { type: string }
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+
+    ConfirmDonor:
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          format: email
+        address:
+          oneOf:
+            - { $ref: '#/components/schemas/ConfirmAddress' }
+            - { type: 'null' }
+
+    ConfirmAllocation:
+      type: object
+      additionalProperties: false
+      required: [fund_id, amount_cents]
+      properties:
+        fund_id: { type: string, format: uuid }
+        amount_cents:
+          type: integer
+          minimum: 1
+
+    ConfirmRecurringSchedule:
+      type: object
+      additionalProperties: false
+      required: [interval, start_date]
+      properties:
+        interval:
+          type: string
+          enum: [weekly, monthly, annual]
+        interval_count:
+          type: integer
+          minimum: 1
+          maximum: 12
+          default: 1
+        start_date: { type: string, format: date }
+
+    ConfirmCardPayment:
+      type: object
+      additionalProperties: false
+      required: [type, card_token]
+      properties:
+        type:
+          type: string
+          enum: [card]
+        card_token:
+          type: string
+          minLength: 1
+          description: Single-use tokenization payload from the embedded card form.
+
+    ConfirmAchPayment:
+      type: object
+      additionalProperties: false
+      required: [type, bank_public_token, bank_account_id]
+      properties:
+        type:
+          type: string
+          enum: [ach]
+        bank_public_token:
+          type: string
+          minLength: 1
+          description: Single-use bank-link public token.
+        bank_account_id:
+          type: string
+          minLength: 1
+          description: Bank account identifier returned by the bank-link UI.
+
+    ConfirmPayment:
+      oneOf:
+        - { $ref: '#/components/schemas/ConfirmCardPayment' }
+        - { $ref: '#/components/schemas/ConfirmAchPayment' }
+      discriminator:
+        propertyName: type
+        mapping:
+          card: '#/components/schemas/ConfirmCardPayment'
+          ach: '#/components/schemas/ConfirmAchPayment'
+
+    ConfirmPayload:
+      type: object
+      additionalProperties: false
+      required: [donor, allocations, frequency, payment]
+      properties:
+        donor: { $ref: '#/components/schemas/ConfirmDonor' }
+        allocations:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ConfirmAllocation' }
+        frequency:
+          type: string
+          enum: [one_time, weekly, monthly, annual]
+        recurring_schedule:
+          description: |
+            Required when `frequency != "one_time"`; must be omitted when
+            `frequency == "one_time"`.
+          oneOf:
+            - { $ref: '#/components/schemas/ConfirmRecurringSchedule' }
+            - { type: 'null' }
+        cover_fees:
+          type: boolean
+          default: false
+        payment: { $ref: '#/components/schemas/ConfirmPayment' }
+
+    PaymentMethod:
+      type: object
+      additionalProperties: false
+      required: [type, last4]
+      properties:
+        type:
+          type: string
+          enum: [card, ach]
+        last4:
+          type: string
+        brand:
+          type: [string, 'null']
+          description: Card brand (e.g. `visa`); null for ACH.
+
+    ConfirmResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - confirmation_id
+        - donation_id
+        - base_amount_cents
+        - fee_cents
+        - amount_charged_cents
+        - payment_method
+      properties:
+        confirmation_id:
+          type: string
+          description: Human-readable identifier (e.g. `don_8a1b9c4d`).
+        donation_id: { type: string, format: uuid }
+        base_amount_cents: { type: integer, minimum: 0 }
+        fee_cents: { type: integer, minimum: 0 }
+        amount_charged_cents: { type: integer, minimum: 0 }
+        payment_method: { $ref: '#/components/schemas/PaymentMethod' }
+        recurring_id:
+          type: [string, 'null']
+          format: uuid
+
+    ConfirmFailure:
+      type: object
+      additionalProperties: false
+      required: [error_code, user_message, retryable]
+      properties:
+        error_code:
+          type: string
+          description: Stable identifier for the failure (e.g. `card_declined`, `bank_error`).
+        user_message:
+          type: string
+          description: Donor-facing message safe to render in the embed.
+        retryable:
+          type: boolean
+          description: True when the same session may be retried with a different payment method.
+
+    # -- SDK-cohort schemas ----------------------------------------------------
+    FundAllocation:
+      type: object
+      additionalProperties: false
+      required: [fund_id, fund_name, amount_cents]
+      properties:
+        fund_id: { type: string, format: uuid }
+        fund_name: { type: string }
+        amount_cents: { type: integer, minimum: 0 }
+
+    Donation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - confirmation_id
+        - donor_name
+        - donor_email
+        - gross_amount_cents
+        - fee_amount_cents
+        - net_amount_cents
+        - payment_method_type
+        - payment_method_last4
+        - funds
+        - refunded_amount_cents
+        - status
+        - created_at
+      properties:
+        id: { type: string, format: uuid }
+        confirmation_id: { type: string }
+        donor_name: { type: string }
+        donor_email: { type: string }
+        gross_amount_cents: { type: integer, minimum: 0 }
+        fee_amount_cents: { type: integer, minimum: 0 }
+        net_amount_cents: { type: integer, minimum: 0 }
+        payment_method_type:
+          type: string
+          enum: [card, ach]
+        payment_method_last4: { type: string }
+        payment_method_brand:
+          type: [string, 'null']
+        funds:
+          type: array
+          items: { $ref: '#/components/schemas/FundAllocation' }
+        recurring_id:
+          type: [string, 'null']
+          format: uuid
+        refunded_amount_cents:
+          type: integer
+          minimum: 0
+          default: 0
+        status:
+          type: string
+          enum: [pending, completed, failed, refunded, partial_refund]
+        created_at:
+          type: string
+          format: date-time
+
+    DonationListResponse:
+      type: object
+      additionalProperties: false
+      required: [donations]
+      properties:
+        donations:
+          type: array
+          items: { $ref: '#/components/schemas/Donation' }
+        next_cursor:
+          type: [string, 'null']
+          description: Cursor for the next page; null on the last page.
+
+    RefundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        amount_cents:
+          type: [integer, 'null']
+          minimum: 1
+          description: Refund amount in cents. Omit or set null to refund the full donation.
+        reason:
+          type: [string, 'null']
+          maxLength: 500
+
+    RefundResponse:
+      type: object
+      additionalProperties: false
+      required: [donation_id, refund_amount_cents, refunded_at, processor_refund_id]
+      properties:
+        donation_id: { type: string, format: uuid }
+        refund_amount_cents: { type: integer, minimum: 1 }
+        refunded_at: { type: string, format: date-time }
+        processor_refund_id:
+          type: string
+          description: Vendor-neutral refund identifier.
+
+    Recurring:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - donor_name
+        - donor_email
+        - amount_cents
+        - interval
+        - interval_count
+        - status
+        - created_at
+      properties:
+        id: { type: string, format: uuid }
+        donor_name: { type: string }
+        donor_email: { type: string }
+        amount_cents: { type: integer, minimum: 0 }
+        interval:
+          type: string
+          enum: [weekly, monthly, annual]
+        interval_count: { type: integer, minimum: 1 }
+        status:
+          type: string
+          enum: [active, paused, cancelled]
+        next_charge_date:
+          type: [string, 'null']
+          format: date
+        created_at:
+          type: string
+          format: date-time
+
+    RecurringListResponse:
+      type: object
+      additionalProperties: false
+      required: [recurring]
+      properties:
+        recurring:
+          type: array
+          items: { $ref: '#/components/schemas/Recurring' }
+        next_cursor:
+          type: [string, 'null']
+
+    RecurringCancelResponse:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [cancelled]
+        already_cancelled:
+          type: boolean
+          description: True when the schedule was already cancelled before this call.
+
+    WebhookTestRequest:
+      type: object
+      additionalProperties: false
+      required: [event_type]
+      properties:
+        event_type:
+          type: string
+          enum:
+            - donation.created
+            - donation.completed
+            - donation.failed
+            - donation.refunded
+            - recurring.activated
+            - recurring.payment_succeeded
+            - recurring.payment_failed
+            - recurring.cancelled
+
+    WebhookTestResponse:
+      type: object
+      additionalProperties: false
+      required: [event_id, queued]
+      properties:
+        event_id:
+          type: string
+          description: ID of the synthetic event that was queued; matches the `Flock-Event-Id` header.
+        queued:
+          type: boolean
+
+    # -- Hub-cohort schemas ---------------------------------------------------
+    KeyPairCreate:
+      type: object
+      additionalProperties: false
+      required: [name, environment]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        environment:
+          type: string
+          enum: [live, test]
+
+    KeyPair:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - environment
+        - publishable_key
+        - status
+        - created_at
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        environment:
+          type: string
+          enum: [live, test]
+        publishable_key:
+          type: string
+          description: The browser-safe `pk_*` value, returned in full.
+        status:
+          type: string
+          enum: [active, frozen]
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+
+    KeyPairWithSecret:
+      allOf:
+        - { $ref: '#/components/schemas/KeyPair' }
+        - type: object
+          additionalProperties: false
+          required: [secret_key]
+          properties:
+            secret_key:
+              type: string
+              description: |
+                The full `sk_*` secret. Returned **only** at creation or
+                rotation; subsequent reads omit this field.
+
+    OriginAllowlistEntry:
+      type: object
+      additionalProperties: false
+      required: [origin_pattern]
+      properties:
+        origin_pattern:
+          type: string
+          pattern: '^(\*\.)?[A-Za-z0-9.-]+(:\*|:\d+)?$'
+          minLength: 1
+          maxLength: 255
+          description: |
+            Hostname or wildcard hostname pattern, optionally with port.
+            Examples: `donations.example.org`, `*.example.org`, `localhost:3000`.
+
+    ThemeJson:
+      type: object
+      additionalProperties: false
+      required: [theme_json]
+      properties:
+        theme_json:
+          type: object
+          additionalProperties: true
+
+    WebhookEndpointInput:
+      type: object
+      additionalProperties: false
+      required: [url, events]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: HTTPS URL that receives signed event deliveries.
+        events:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum:
+              - donation.created
+              - donation.completed
+              - donation.failed
+              - donation.refunded
+              - recurring.activated
+              - recurring.payment_succeeded
+              - recurring.payment_failed
+              - recurring.cancelled
+              - key.frozen
+        enabled:
+          type: boolean
+          default: true
+
+    WebhookEndpoint:
+      type: object
+      additionalProperties: false
+      required: [id, url, events, enabled, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        events:
+          type: array
+          items: { type: string }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        last_delivery_at:
+          type: [string, 'null']
+          format: date-time
+
+    WebhookEndpointWithSecret:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEndpoint' }
+        - type: object
+          additionalProperties: false
+          required: [signing_secret]
+          properties:
+            signing_secret:
+              type: string
+              description: |
+                The HMAC-SHA256 signing secret. Returned **only** when the
+                endpoint is created or its URL is changed; subsequent
+                reads omit this field. Use this value to verify the
+                `Flock-Signature` header.
+
+    WebhookDelivery:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - endpoint_id
+        - event_id
+        - event_type
+        - attempt_number
+        - created_at
+      properties:
+        id: { type: string, format: uuid }
+        endpoint_id: { type: string, format: uuid }
+        event_id: { type: string, description: 'Matches the `Flock-Event-Id` header.' }
+        event_type: { type: string }
+        status_code:
+          type: [integer, 'null']
+          description: HTTP status code returned by the customer endpoint; null while pending.
+        latency_ms:
+          type: [integer, 'null']
+        attempt_number:
+          type: integer
+          minimum: 1
+        next_retry_at:
+          type: [string, 'null']
+          format: date-time
+        created_at: { type: string, format: date-time }
+
+    WebhookDeliveryListResponse:
+      type: object
+      additionalProperties: false
+      required: [deliveries]
+      properties:
+        deliveries:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookDelivery' }
+        next_cursor:
+          type: [string, 'null']
+
+    VolumeAnalyticsResponse:
+      type: object
+      additionalProperties: false
+      required: [window, series]
+      properties:
+        window:
+          type: string
+          enum: [30d, 90d, 365d]
+        series:
+          type: array
+          description: Per-day buckets (oldest → newest).
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, gross_cents, count]
+            properties:
+              date: { type: string, format: date }
+              gross_cents: { type: integer, minimum: 0 }
+              count: { type: integer, minimum: 0 }
+
+    ConversionAnalyticsResponse:
+      type: object
+      additionalProperties: false
+      required: [window, funnel]
+      properties:
+        window:
+          type: string
+          enum: [30d, 90d, 365d]
+        funnel:
+          type: array
+          description: Funnel steps in order; each step's `count` is donors who reached it.
+          items:
+            type: object
+            additionalProperties: false
+            required: [step, count]
+            properties:
+              step:
+                type: string
+                description: Step identifier (e.g. `opened`, `amount_entered`, `payment_submitted`, `completed`).
+              count:
+                type: integer
+                minimum: 0
+
+    # -- Admin-cohort schemas -------------------------------------------------
+    AdminPricing:
+      type: object
+      additionalProperties: false
+      required: [monthly_fee, card_pct, card_fixed, ach_pct, ach_fixed]
+      properties:
+        monthly_fee:
+          type: integer
+          minimum: 0
+          description: Flat monthly subscription fee in cents.
+        card_pct:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        card_fixed:
+          type: integer
+          minimum: 0
+        ach_pct:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        ach_fixed:
+          type: integer
+          minimum: 0
+        ach_cap:
+          type: [integer, 'null']
+          minimum: 0
+
+    AdminProcessorCosts:
+      type: object
+      additionalProperties: false
+      required:
+        - processor_card_cost_pct
+        - processor_card_cost_fixed
+        - processor_ach_cost_fixed
+        - processor_monthly_platform_cost
+      properties:
+        processor_card_cost_pct:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        processor_card_cost_fixed:
+          type: integer
+          minimum: 0
+        processor_ach_cost_fixed:
+          type: integer
+          minimum: 0
+        processor_monthly_platform_cost:
+          type: integer
+          minimum: 0
+
+    AdminVolumeResponse:
+      type: object
+      additionalProperties: false
+      required: [window, mode, gross_cents, count]
+      properties:
+        window:
+          type: string
+          enum: [30d, 90d, 365d]
+        mode:
+          type: string
+          enum: [gross, net]
+        gross_cents:
+          type: integer
+          minimum: 0
+        net_cents:
+          type: integer
+          minimum: 0
+          description: Present only when `mode == "net"`.
+        count:
+          type: integer
+          minimum: 0
+
+    # -- Webhook envelope + payload schemas -----------------------------------
+    WebhookEnvelope:
+      type: object
+      additionalProperties: false
+      required: [id, type, created, live_mode, data]
+      properties:
+        id:
+          type: string
+          description: Globally unique event ID. Echoed in the `Flock-Event-Id` header. Customers must dedupe by this value.
+        type:
+          type: string
+          description: Event type (e.g. `donation.completed`).
+        created:
+          type: integer
+          format: int64
+          description: Unix epoch seconds at event creation.
+        live_mode:
+          type: boolean
+          description: True for live-mode events; false for test-mode events.
+        data:
+          type: object
+          additionalProperties: true
+
+    DonationEventObject:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - confirmation_id
+        - donor
+        - gross_amount_cents
+        - fee_amount_cents
+        - net_amount_cents
+        - payment_method
+        - status
+      properties:
+        id: { type: string, format: uuid }
+        confirmation_id: { type: string }
+        donor:
+          type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: string }
+            email: { type: string }
+        gross_amount_cents: { type: integer, minimum: 0 }
+        fee_amount_cents: { type: integer, minimum: 0 }
+        net_amount_cents: { type: integer, minimum: 0 }
+        payment_method: { $ref: '#/components/schemas/PaymentMethod' }
+        processor_transaction_id:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [pending, completed, failed, refunded, partial_refund]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        funds:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [fund_id, amount_cents]
+            properties:
+              fund_id: { type: string, format: uuid }
+              amount_cents: { type: integer, minimum: 0 }
+
+    DonationRefundedEventObject:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - confirmation_id
+        - donor
+        - gross_amount_cents
+        - fee_amount_cents
+        - net_amount_cents
+        - payment_method
+        - status
+        - refund_amount_cents
+      properties:
+        id: { type: string, format: uuid }
+        confirmation_id: { type: string }
+        donor:
+          type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: string }
+            email: { type: string }
+        gross_amount_cents: { type: integer, minimum: 0 }
+        fee_amount_cents: { type: integer, minimum: 0 }
+        net_amount_cents: { type: integer, minimum: 0 }
+        payment_method: { $ref: '#/components/schemas/PaymentMethod' }
+        processor_transaction_id:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [pending, completed, failed, refunded, partial_refund]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        funds:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [fund_id, amount_cents]
+            properties:
+              fund_id: { type: string, format: uuid }
+              amount_cents: { type: integer, minimum: 0 }
+        refund_amount_cents:
+          type: integer
+          minimum: 1
+        refund_transaction_id:
+          type: [string, 'null']
+          description: Vendor-neutral refund identifier.
+
+    DonationCreatedEventObject:
+      type: object
+      additionalProperties: false
+      required: [session_id, organization_id]
+      properties:
+        session_id: { type: string, format: uuid }
+        organization_id: { type: string, format: uuid }
+        amount_cents:
+          type: [integer, 'null']
+          minimum: 0
+        fund_ids:
+          type: array
+          items: { type: string, format: uuid }
+
+    RecurringEventObject:
+      type: object
+      additionalProperties: false
+      required: [id, donor, amount_cents, interval, interval_count, status]
+      properties:
+        id: { type: string, format: uuid }
+        donor:
+          type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: string }
+            email: { type: string }
+        amount_cents: { type: integer, minimum: 0 }
+        interval:
+          type: string
+          enum: [weekly, monthly, annual]
+        interval_count: { type: integer, minimum: 1 }
+        status:
+          type: string
+          enum: [active, paused, cancelled]
+        processor_subscription_id:
+          type: [string, 'null']
+        created_at:
+          type: [string, 'null']
+          format: date-time
+
+    RecurringCancelledEventObject:
+      type: object
+      additionalProperties: false
+      required: [recurring_id]
+      properties:
+        recurring_id: { type: string, format: uuid }
+        processor_subscription_id:
+          type: [string, 'null']
+
+    KeyFrozenEventObject:
+      type: object
+      additionalProperties: false
+      required: [key_pair_id, pk_prefix, reason, frozen_at]
+      properties:
+        key_pair_id: { type: string, format: uuid }
+        pk_prefix:
+          type: string
+          description: Truncated prefix of the publishable key (safe to log).
+        reason:
+          type: string
+          enum: [card_testing_detected]
+        decline_count_window:
+          type: integer
+          minimum: 0
+          description: Count of declined attempts that triggered the freeze.
+        window_seconds:
+          type: integer
+          minimum: 0
+        frozen_at:
+          type: string
+          format: date-time
+
+    # -- Concrete webhook event envelopes -------------------------------------
+    WebhookEvent_DonationCreated:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: donation.created }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/DonationCreatedEventObject' }
+
+    WebhookEvent_DonationCompleted:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: donation.completed }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/DonationEventObject' }
+
+    WebhookEvent_DonationFailed:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: donation.failed }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/DonationEventObject' }
+
+    WebhookEvent_DonationRefunded:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: donation.refunded }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/DonationRefundedEventObject' }
+
+    WebhookEvent_RecurringActivated:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: recurring.activated }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/RecurringEventObject' }
+                donation: { $ref: '#/components/schemas/DonationEventObject' }
+
+    WebhookEvent_RecurringPaymentSucceeded:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: recurring.payment_succeeded }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/RecurringEventObject' }
+                donation: { $ref: '#/components/schemas/DonationEventObject' }
+
+    WebhookEvent_RecurringPaymentFailed:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: recurring.payment_failed }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/RecurringEventObject' }
+                donation: { $ref: '#/components/schemas/DonationEventObject' }
+
+    WebhookEvent_RecurringCancelled:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: recurring.cancelled }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/RecurringCancelledEventObject' }
+
+    WebhookEvent_KeyFrozen:
+      allOf:
+        - { $ref: '#/components/schemas/WebhookEnvelope' }
+        - type: object
+          properties:
+            type: { const: key.frozen }
+            data:
+              type: object
+              additionalProperties: false
+              required: [object]
+              properties:
+                object: { $ref: '#/components/schemas/KeyFrozenEventObject' }
+
+security:
+  - userSession: []

@@ -1,0 +1,62 @@
+{
+	"name": "@1st-flock/donations-embed-node",
+	"version": "1.0.0",
+	"description": "Server-side Node SDK for 1st Flock Donations Embed — typed API client + HMAC webhook verifier.",
+	"type": "module",
+	"main": "./dist/index.cjs",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js",
+			"require": "./dist/index.cjs"
+		},
+		"./webhooks": {
+			"types": "./dist/webhooks.d.ts",
+			"import": "./dist/webhooks.js",
+			"require": "./dist/webhooks.cjs"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": ["dist", "README.md", "LICENSE"],
+	"scripts": {
+		"dev": "tsup --watch",
+		"build": "tsup && pnpm check-bundle-size",
+		"check-bundle-size": "node scripts/check-bundle-size.mjs",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"lint": "biome check .",
+		"lint:fix": "biome check --write ."
+	},
+	"engines": {
+		"node": ">=18.17.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^1.9.0",
+		"@types/node": "^20.0.0",
+		"tsup": "^8.0.0",
+		"typescript": "^5.0.0",
+		"vitest": "^2.0.0"
+	},
+	"keywords": [
+		"1stflock",
+		"donations",
+		"donations-embed",
+		"webhook",
+		"hmac",
+		"node",
+		"server"
+	],
+	"repository": {
+		"type": "git",
+		"url": "https://gitlab.com/1st-flock/donations.git",
+		"directory": "node/donations-embed-node"
+	},
+	"homepage": "https://gitlab.com/1st-flock/donations/-/tree/main/node/donations-embed-node",
+	"bugs": {
+		"url": "https://gitlab.com/1st-flock/donations/-/issues"
+	},
+	"license": "MIT"
+}

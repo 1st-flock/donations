@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# vuln-scan.sh — gate 5: dependency vulnerability scanning.
+#
+# Per-language tooling:
+#   - Node:   `npm audit --omit=dev --audit-level=high`  (or pnpm equiv)
+#   - Python: `pip-audit --strict`
+#   - Go:     `govulncheck ./...`
+#
+# All three FAIL HARD on any high/critical advisory. We do not
+# distinguish "fix available" from "no fix available" — an unfixable
+# advisory is still a release blocker because we have to make a
+# conscious decision to either upgrade past the affected dep or
+# explicitly accept the risk in writing. The gate's job is to surface
+# the decision; it is not the gate's job to make the risk call.
+#
+# To bypass the gate for an advisory the team has explicitly accepted,
+# add an exception in the per-tool config (npm: .npmaudit.json /
+# audit-resolve.json; pip: .pip-audit-ignore; go: not directly
+# supported — pin past the advisory or upgrade). Bypasses MUST be
+# committed and reviewed.
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+PACKAGE_DIR="${1:?package_dir required}"
+PACKAGE_TYPE="${2:?package_type required}"
+
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+PKG_PATH="${REPO_ROOT}/${PACKAGE_DIR}"
+
+echo "vuln-scan: package=${PACKAGE_DIR} type=${PACKAGE_TYPE}"
+
+case "${PACKAGE_TYPE}" in
+  node)
+    cd "${REPO_ROOT}"
+    PKG_NAME="$(node -p "require('${PKG_PATH}/package.json').name")"
+    if command -v pnpm >/dev/null 2>&1; then
+      # pnpm audit --prod scans only production deps. The exit code is
+      # non-zero when any advisory at the requested level is found.
+      # `--filter` scopes to the package we're publishing.
+      echo "vuln-scan: running pnpm audit --filter ${PKG_NAME} --audit-level=high --prod"
+      pnpm --filter "${PKG_NAME}" audit --audit-level=high --prod
+    elif command -v npm >/dev/null 2>&1; then
+      cd "${PKG_PATH}"
+      echo "vuln-scan: running npm audit --omit=dev --audit-level=high"
+      npm audit --omit=dev --audit-level=high
+    else
+      echo "ERROR: neither pnpm nor npm on PATH; cannot run vuln scan" >&2
+      exit 120
+    fi
+    ;;
+  python)
+    cd "${PKG_PATH}"
+    if ! command -v uv >/dev/null 2>&1; then
+      echo "ERROR: uv not on PATH; cannot run vuln scan in Python package" >&2
+      exit 121
+    fi
+    # Install pip-audit into the project's venv. The --strict flag treats
+    # any vulnerability as a non-zero exit — exactly what we want.
+    uv pip install --quiet pip-audit
+    echo "vuln-scan: running uv run pip-audit --strict"
+    uv run pip-audit --strict
+    ;;
+  go)
+    cd "${PKG_PATH}"
+    if ! command -v govulncheck >/dev/null 2>&1; then
+      # Install on demand — govulncheck is a pure-Go tool that builds
+      # in seconds. We pin to @latest on the assumption the runner has
+      # network egress to proxy.golang.org (which it must, to publish).
+      if ! command -v go >/dev/null 2>&1; then
+        echo "ERROR: go not on PATH; cannot install govulncheck" >&2
+        exit 122
+      fi
+      echo "vuln-scan: installing govulncheck"
+      go install golang.org/x/vuln/cmd/govulncheck@latest
+      # Add GOPATH/bin to PATH so the just-installed binary is reachable.
+      export PATH="${PATH}:$(go env GOPATH)/bin"
+    fi
+    echo "vuln-scan: running govulncheck ./..."
+    govulncheck ./...
+    ;;
+  *)
+    echo "ERROR: vuln-scan does not understand package type '${PACKAGE_TYPE}'" >&2
+    exit 123
+    ;;
+esac
+
+echo "vuln-scan: no high/critical vulnerabilities"

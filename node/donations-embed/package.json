@@ -1,0 +1,67 @@
+{
+	"name": "@1st-flock/donations-embed",
+	"version": "1.0.0",
+	"description": "Embeddable browser donation flow web component for 1st Flock — registers <flock-donate>",
+	"type": "module",
+	"main": "./dist/index.js",
+	"module": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./react": {
+			"types": "./dist/react.d.ts",
+			"import": "./dist/react.js"
+		},
+		"./styles.css": "./dist/styles.css"
+	},
+	"files": ["dist", "README.md", "LICENSE"],
+	"scripts": {
+		"dev": "tsup --watch",
+		"build": "NODE_ENV=production tsup",
+		"build:dev": "tsup",
+		"build:reproducible": "pnpm build && md5sum dist/index.js dist/index.iife.global.js > dist/.checksums.txt && pnpm build && md5sum -c dist/.checksums.txt && rm dist/.checksums.txt && pnpm sri && pnpm sbom",
+		"sri": "node scripts/compute-sri.mjs",
+		"sbom": "node scripts/generate-sbom.mjs",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p tests/e2e/tsconfig.json",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:e2e": "playwright test",
+		"test:e2e:headed": "playwright test --headed",
+		"test:e2e:ui": "playwright test --ui",
+		"lint": "biome check .",
+		"lint:fix": "biome check --write .",
+		"check-drift": "bash codegen/check-drift.sh"
+	},
+	"dependencies": {
+		"@lit/context": "^1.1.6",
+		"lit": "^3.2.0",
+		"lit-html": "^3.2.0"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "^4.10.0",
+		"@biomejs/biome": "^1.9.0",
+		"@cyclonedx/cyclonedx-npm": "^4.0.0",
+		"@playwright/test": "^1.49.0",
+		"@types/node": "^25.0.0",
+		"@vitest/coverage-v8": "^2.1.0",
+		"happy-dom": "^15.0.0",
+		"sirv": "^3.0.0",
+		"tsup": "^8.0.0",
+		"typescript": "^5.0.0",
+		"vitest": "^2.0.0"
+	},
+	"keywords": ["1stflock", "donations", "embed", "web-component", "lit"],
+	"repository": {
+		"type": "git",
+		"url": "https://gitlab.com/1st-flock/donations.git",
+		"directory": "node/donations-embed"
+	},
+	"homepage": "https://gitlab.com/1st-flock/donations/-/tree/main/node/donations-embed",
+	"bugs": {
+		"url": "https://gitlab.com/1st-flock/donations/-/issues"
+	},
+	"license": "MIT"
+}

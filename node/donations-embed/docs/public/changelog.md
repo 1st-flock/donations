@@ -1,0 +1,147 @@
+---
+title: Changelog
+description: Release notes for the Donations Embed — API, browser embed, and server SDKs. Initial v1.0.0 GA release.
+slug: /donations-embed/changelog
+nav_order: 19
+category: donations-embed
+app: donations-embed
+access_level: public
+related_pages:
+  - /donations-embed/operations
+  - /donations-embed/api-reference
+---
+
+# Changelog
+
+Release notes for the Donations Embed — covering the API, the browser embed bundle, and the server SDKs in TypeScript / Node, Python, and Go.
+
+The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
+
+## v1.0.0 — 2026-04-25
+
+Initial general-availability release.
+
+### What ships
+
+#### API (`https://api.1stflock.com/v1/embed/`)
+
+- **Browser cohort** — `GET /v1/embed/health`, `GET /v1/embed/config`, `GET /v1/embed/funds`, `POST /v1/embed/sessions`, `POST /v1/embed/sessions/{id}/confirm`. Authenticated with publishable key + browser `Origin` header.
+- **Customer SDK cohort** — `GET /v1/embed/donations`, `GET /v1/embed/donations/{id}`, `POST /v1/embed/donations/{id}/refund`, `GET /v1/embed/recurring`, `POST /v1/embed/recurring/{id}/cancel`, `POST /v1/embed/webhooks/test`. Authenticated with secret key.
+- **Hub cohort** — key pair management, theme JSON, webhook endpoint configuration, delivery history, SAQ A PDF generation, and analytics endpoints. Authenticated with the user session cookie.
+- **Admin cohort** — platform pricing, processor cost bookkeeping, aggregate volume reporting. Restricted to super-admin RBAC scope.
+- **Cursor pagination** on every list endpoint, with a default page size of 50 and a cap of 200.
+- **Idempotency** on every mutating endpoint via the `Idempotency-Key` header. Replays return the original response without contacting the gateway.
+- **Vendor-neutral identifiers** throughout — `processor_transaction_id`, `processor_refund_id`, `processor_subscription_id`. The underlying gateway is an implementation detail.
+- **Rate limits**: 60 req/min per browser key, 1000 req/min per secret key, 1000 req/min per Hub user.
+- **Sandbox cluster** at `https://api.sandbox.1stflock.com` with the same wire format and SDK code path.
+
+#### Browser embed (`@1st-flock/donations-embed`, `https://embed.1stflock.com/v1/flock-donate.js`)
+
+- **Web component** — `<flock-donate>` with seventeen configurable attributes covering keys, render modes, fund and frequency restrictions, fee coverage, recurring opt-in, themes, success modes, amount limits, language, and analytics opt-out.
+- **React wrapper** — `<FlockDonate>` from `@1st-flock/donations-embed-react`. Same seventeen attributes as React props, plus typed `on*` handlers for the five `CustomEvent`s.
+- **Three render modes** — `inline`, `modal`, `drawer`.
+- **Four built-in themes** — `modern`, `minimal`, `classic`, `playful`. Per-organisation theming via the Hub.
+- **Four-layer theme precedence** — built-in defaults → preset → Hub theme JSON → CSS custom properties on the element.
+- **Five host events** — `flock-donation-opened`, `flock-donation-step`, `flock-donation-complete`, `flock-donation-failed`, `flock-donation-closed`. All `bubbles: true, composed: true` so they reach window-level analytics listeners.
+- **Three success modes** — `inline`, `redirect` (with `success-url` + `?confirmation_id` appended), `callback`.
+- **Card and ACH support** — both payment types tokenised inside an isolated iframe before any field value crosses the iframe boundary. SAQ A scope from day one.
+- **Shadow DOM isolation** — your site's CSS does not collide with the embed's styles.
+- **Mode-aware bundle delivery** — single CDN-served module bundle, no polyfills shipped by default. Targets evergreen Chrome / Edge / Firefox / Safari on the last two major versions.
+
+#### Server SDKs
+
+##### TypeScript / Node (`@1st-flock/donations-embed-node` v1.0.0)
+
+- Native `fetch` and `crypto`. **Zero runtime dependencies.** Ships as ESM and CJS.
+- Requires Node 18.17 or newer. Runs on Bun and Deno (with Node-compat shim).
+- Typed `Client` covering all six Customer SDK methods.
+- Constant-time HMAC-SHA256 webhook verifier (`verifyWebhook`) returning a discriminated event union.
+- Typed error hierarchy — `AuthError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `GoneError`, `ValidationError`, `RateLimitError`, `BadGatewayError`, `ServiceUnavailableError`, base `ApiError`.
+- Verify-only subpath import (`@1st-flock/donations-embed-node/webhooks`) for consumers that want only the verifier.
+- Three runnable examples under `examples/`: webhook verification, refund CLI, recurring schedule streamer.
+
+##### Python (`onefirstflock-donations-embed` v1.0.0)
+
+- `httpx`-based async client with Pydantic v2 models throughout.
+- Requires Python 3.10 or newer.
+- Async `Client` covering all six Customer SDK methods.
+- Sync and async constant-time webhook verifier (`verify_webhook`, `verify_webhook_async`) returning a discriminated event union.
+- Typed exception hierarchy mirroring the Node SDK.
+- Three runnable examples under `examples/`: FastAPI webhook endpoint, refund CLI, recurring schedule streamer.
+
+##### Go (`gitlab.com/1st-flock/libraries/go/donations-embed` v1.0.0)
+
+- Standard library only. **Zero third-party dependencies.**
+- Requires Go 1.22 or newer.
+- `*Client` covering all six Customer SDK methods.
+- Constant-time HMAC-SHA256 webhook verifier (`VerifyWebhook`) returning a parsed envelope.
+- Typed error hierarchy via `errors.As`.
+- Three runnable examples under `examples/`: net/http webhook server, refund CLI, recurring schedule streamer.
+
+#### Webhooks
+
+- **Nine event types** — `donation.created`, `donation.completed`, `donation.failed`, `donation.refunded`, `recurring.activated`, `recurring.payment_succeeded`, `recurring.payment_failed`, `recurring.cancelled`, `key.frozen`.
+- **HMAC-SHA256 signatures** with a 5-minute timestamp tolerance for replay protection.
+- **At-least-once delivery** with eight total attempts and exponential backoff over ~43 hours.
+- **Per-organisation signing secret** revealed once at endpoint creation; rotated by changing the URL.
+- **Hub-side delivery inspector** — every delivery for the last 30 days surfaced under **Donations Embed → Webhooks → Deliveries** with replay capability.
+- **Cross-SDK byte-compatibility** — a signature produced by the platform verifies under any SDK; a signature produced by any SDK verifies under any other SDK.
+
+#### Compliance and security
+
+- **PCI DSS Level 1 Service Provider** certification annual cycle.
+- **SAQ A pre-filled PDF generator** in the Hub for customer self-assessment.
+- **Data Processing Addendum (DPA)** pre-signed in the Hub.
+- **Subprocessor list** under Hub privacy settings.
+- **CSP and SRI guidance** in [Compliance & Security](./compliance#csp-and-sri-recipe).
+
+#### Operations
+
+- **12-month deprecation window** for breaking changes. Multi-channel notification (changelog, in-Hub banner, email at announcement / 90 / 30 / 7 days, `Flock-Deprecation` response header).
+- **Status page** at [https://status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed) with subscribable email + RSS.
+- **Sandbox component** on the status page so production status remains uncluttered.
+- **24-hour rotation grace window** for zero-downtime key pair rotations.
+- **Automatic key freezing** on card-testing detection, with a `key.frozen` webhook for in-app notification.
+
+### Documentation
+
+- Complete documentation set published at [https://1stflock.com/docs/donations-embed](https://1stflock.com/docs/donations-embed):
+  - [Getting Started](./getting-started) — 5-minute Quickstart.
+  - [Browser Embed](./browser-embed) — full attribute reference.
+  - [Server SDKs](./server-sdks) — three language sub-docs.
+  - [Webhooks](./webhooks) — event catalogue, signing, delivery model.
+  - [Compliance & Security](./compliance) — SAQ A, CSP, customer obligations.
+  - [Integration Examples](./integration-examples) — six per-platform recipes.
+  - [API Reference](./api-reference) — endpoint-by-endpoint reference.
+  - [Operations](./operations) — versioning, deprecation, rate limits.
+
+---
+
+## Future entries
+
+Subsequent releases will follow this format:
+
+```text
+## v1.x.0 — YYYY-MM-DD
+
+### Added
+- New endpoint, new SDK method, new event type, new attribute, etc.
+
+### Changed
+- Behavioural improvement (faster, broader retry coverage, better error message).
+
+### Fixed
+- Bug fix.
+
+### Deprecated
+- Surface scheduled for removal — with replacement and removal date.
+
+### Breaking
+- Behavioural change that requires customer code changes (only ships in a major-version bump).
+```
+
+Subscribe to release notifications via:
+
+- The [Operations](./operations#how-you-will-hear-about-deprecations) page (in-Hub banner, email).
+- The status page subscription at [status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed).
+- The `Flock-Deprecation` response header on calls to deprecated endpoints (machine-readable for your own monitoring).
