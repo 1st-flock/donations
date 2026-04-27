@@ -1,8 +1,10 @@
 # 1st Flock Donations Embed — Go SDK
 
-Server-side Go SDK for the [1st Flock Donations Embed](https://docs.1stflock.com/donations-embed) API. Authenticates with a secret key (`sk_live_…` / `sk_test_…`) and exposes typed methods for every endpoint in the Customer SDK cohort, plus a constant-time webhook signature verifier.
+Server-side Go SDK for the 1st Flock Donations Embed API. Standard library only, zero third-party dependencies. Typed methods for every Customer SDK endpoint, plus a constant-time HMAC-SHA256 webhook signature verifier.
 
-> Server-side only. Never embed a `sk_…` key in a client-rendered binary or any code that runs on a donor's device — the publishable key (`pk_…`) and the embeddable web component handle the browser flow.
+[![Go Reference](https://pkg.go.dev/badge/gitlab.com/1st-flock/donations/go/donations-embed.svg)](https://pkg.go.dev/gitlab.com/1st-flock/donations/go/donations-embed)
+[![Go Report Card](https://goreportcard.com/badge/gitlab.com/1st-flock/donations/go/donations-embed)](https://goreportcard.com/report/gitlab.com/1st-flock/donations/go/donations-embed)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 ## Install
 
@@ -10,9 +12,9 @@ Server-side Go SDK for the [1st Flock Donations Embed](https://docs.1stflock.com
 go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0
 ```
 
-Requires **Go 1.22 or later**. The SDK has no third-party dependencies — only the standard library.
+Requires **Go 1.22 or later**. The SDK has no third-party dependencies — only the Go standard library.
 
-## Quick start
+## Quickstart
 
 ```go
 package main
@@ -21,81 +23,218 @@ import (
     "context"
     "fmt"
     "log"
+    "os"
 
     donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {
-    c, err := donationsembed.New("sk_test_…")
+    c, err := donationsembed.New(os.Getenv("FLOCK_SECRET_KEY"))
     if err != nil {
         log.Fatal(err)
     }
 
-    page, err := c.ListDonations(context.Background(), &donationsembed.ListDonationsParams{Limit: 50})
+    page, err := c.ListDonations(context.Background(), &donationsembed.ListDonationsParams{Limit: 25})
     if err != nil {
         log.Fatal(err)
     }
     for _, d := range page.Donations {
-        fmt.Println(d.ConfirmationID, d.GrossAmountCents)
+        fmt.Println(d.ConfirmationID, d.GrossAmountCents, d.Status)
     }
 }
 ```
 
-## Verifying webhooks
+Run this against a sandbox key (`sk_test_…`) and any donation made through the embed (e.g. with sandbox card `4111 1111 1111 1111`, exp `10/29`, CVV `123`) shows up here within a few seconds.
 
-Every inbound delivery carries a `Flock-Signature` header. Verify it before doing anything else with the body — `VerifyWebhook` runs a constant-time HMAC-SHA256 check, enforces a 5-minute timestamp tolerance to defeat replays, and returns the parsed envelope.
+## Configuration
+
+Generate keys in the 1st Flock account portal under **Donations Setup → Embed Keys** ([full guide](https://1stflock.com/developers/donations-embed/)). The server SDK requires a **secret** key:
+
+- **Secret keys** (`sk_live_…`, `sk_test_…`) — server-only. Never embed a secret key in a client-rendered binary or any code that runs on a donor's device.
+- **Webhook signing secret** — issued separately when you create or rotate a webhook endpoint. Used by `VerifyWebhook` to authenticate inbound deliveries. Store alongside the secret key.
+
+`New` rejects publishable keys (`pk_…`) at construction time with a clear error so misconfiguration surfaces synchronously rather than as a confusing 401.
 
 ```go
-http.HandleFunc("/webhook", func(w http.ResponseWriter, r *http.Request) {
-    body, err := io.ReadAll(r.Body)
-    if err != nil {
-        http.Error(w, "read body", http.StatusBadRequest)
-        return
-    }
-
-    evt, err := donationsembed.VerifyWebhook(body, r.Header.Get("Flock-Signature"), secret)
-    if err != nil {
-        // Return 401 without logging which check failed — don't help attackers.
-        http.Error(w, "bad signature", http.StatusUnauthorized)
-        return
-    }
-
-    switch evt.Type {
-    case donationsembed.EventDonationCompleted:
-        don, _ := evt.DonationData()
-        // Persist don.ConfirmationID, don.GrossAmountCents, etc.
-    case donationsembed.EventDonationRefunded:
-        ref, _ := evt.DonationRefundedData()
-        // Update ledger with ref.RefundAmountCents.
-    case donationsembed.EventKeyFrozen:
-        kd, _ := evt.KeyData()
-        // Page on-call: a key was auto-frozen by abuse protection.
-        log.Printf("key frozen: %s reason=%s", kd.KeyPairID, kd.Reason)
-    }
-    w.WriteHeader(http.StatusNoContent)
-})
+c, err := donationsembed.New(os.Getenv("FLOCK_SECRET_KEY"),
+    donationsembed.WithBaseURL("https://api.sandbox.1stflock.com"), // also auto-resolved by sk_test_ prefix
+    donationsembed.WithTimeout(15 * time.Second),
+    donationsembed.WithRetries(3),
+    donationsembed.WithLogger(os.Stderr),
+)
 ```
 
-> Pass the **exact** body bytes you received over the wire. The signature is computed over `<unix_ts>.<raw_body>` — if you decode + re-marshal the JSON before verifying, the bytes change and the signature will not match.
+A `*Client` is safe for concurrent use across goroutines once constructed. Per-call options (`WithIdempotencyKey`, `WithHeader`) are passed positionally to each method and never mutate `Client` state.
 
-## Idempotent refunds
+## Test mode
 
-Refunds and recurring cancels are idempotent. Pair every retryable mutation with a stable `Idempotency-Key`:
+Pass a sandbox key (`sk_test_…`) — the SDK routes to the sandbox cluster automatically based on the `_test_` prefix. No real money moves. Same code path, same wire format, same webhook events. Donations show up in the hub with a **TEST** badge and never appear in the production ledger.
+
+## Common tasks
+
+### List + paginate donations
+
+```go
+ctx := context.Background()
+var cursor string
+for {
+    page, err := c.ListDonations(ctx, &donationsembed.ListDonationsParams{
+        Cursor: cursor,
+        Limit:  200,
+    })
+    if err != nil {
+        return err
+    }
+    for _, d := range page.Donations {
+        if err := syncToLedger(d); err != nil {
+            return err
+        }
+    }
+    if page.NextCursor == nil {
+        break
+    }
+    cursor = *page.NextCursor
+}
+```
+
+Filter by fund or donor email:
+
+```go
+buildingOnly, _ := c.ListDonations(ctx, &donationsembed.ListDonationsParams{FundID: "general"})
+samsHistory, _ := c.ListDonations(ctx, &donationsembed.ListDonationsParams{DonorEmail: "sam@example.com"})
+```
+
+### Fetch a single donation
+
+```go
+d, err := c.GetDonation(ctx, "8a1b9c4d-1234-4321-9abc-def012345678")
+if err != nil {
+    return err
+}
+fmt.Println(d.ConfirmationID, d.GrossAmountCents)
+```
+
+Cross-organization access deliberately collapses to `404` (`*NotFoundError`) so you cannot use the API to confirm whether a UUID belongs to another tenant.
+
+### Refund a donation
 
 ```go
 key := donationsembed.IdempotencyKey("refund")
 amt := int64(1000)
+reason := "Donor adjustment"
 resp, err := c.RefundDonation(ctx, donationID,
-    &donationsembed.RefundParams{AmountCents: &amt},
+    &donationsembed.RefundParams{
+        AmountCents: &amt,
+        Reason:      &reason,
+    },
     donationsembed.WithIdempotencyKey(key),
 )
+if err != nil {
+    return err
+}
+fmt.Println(resp.ProcessorRefundID, resp.RefundAmountCents)
 ```
 
-If the call times out or the network blips, retry with the same `key` — the server returns the original refund record without contacting the gateway again.
+`IdempotencyKey("refund")` returns a tagged UUID like `"refund-1f2dab36-2a55-4f11-bdc8-2a2a4a95b001"`. Replays of the same key return the original response without re-contacting the gateway.
+
+### List + cancel recurring schedules
+
+```go
+page, err := c.ListRecurring(ctx, &donationsembed.ListRecurringParams{
+    Status: donationsembed.RecurringStatusActive,
+    Limit:  100,
+})
+if err != nil {
+    return err
+}
+for _, r := range page.Recurring {
+    if donorOptedOut(r.DonorEmail) {
+        if _, err := c.CancelRecurring(ctx, r.ID,
+            donationsembed.WithIdempotencyKey(donationsembed.IdempotencyKey("cancel-recurring")),
+        ); err != nil {
+            return err
+        }
+    }
+}
+```
+
+### Fire a synthetic webhook (integration test)
+
+```go
+result, err := c.TestWebhook(ctx, donationsembed.EventDonationCompleted)
+if err != nil {
+    return err
+}
+fmt.Println("test event id:", result.EventID)
+```
+
+The synthetic event's `data.object.synthetic` flag is set so downstream code can branch on it.
+
+## Webhook verification
+
+Verify every inbound delivery with `VerifyWebhook` — constant-time HMAC-SHA256 comparison plus a 5-minute timestamp tolerance to defeat replays.
+
+```go
+import (
+    "errors"
+    "io"
+    "log"
+    "net/http"
+
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
+)
+
+func handler(secret []byte) http.HandlerFunc {
+    return func(w http.ResponseWriter, r *http.Request) {
+        body, err := io.ReadAll(r.Body)
+        if err != nil {
+            http.Error(w, "read body", http.StatusBadRequest)
+            return
+        }
+
+        evt, err := donationsembed.VerifyWebhook(body, r.Header.Get("Flock-Signature"), secret)
+        if err != nil {
+            // Always 401 — never confirm which check failed.
+            switch {
+            case errors.Is(err, donationsembed.ErrSignatureMismatch),
+                errors.Is(err, donationsembed.ErrTimestampOutOfRange),
+                errors.Is(err, donationsembed.ErrSignatureMalformed):
+                http.Error(w, "bad signature", http.StatusUnauthorized)
+            default:
+                http.Error(w, "bad request", http.StatusBadRequest)
+            }
+            return
+        }
+
+        switch evt.Type {
+        case donationsembed.EventDonationCompleted:
+            don, _ := evt.DonationData()
+            // Persist don.ConfirmationID, don.GrossAmountCents, etc.
+            _ = don
+        case donationsembed.EventDonationRefunded:
+            ref, _ := evt.DonationRefundedData()
+            // Update ledger with ref.RefundAmountCents.
+            _ = ref
+        case donationsembed.EventKeyFrozen:
+            kd, _ := evt.KeyData()
+            log.Printf("key frozen: %s reason=%s", kd.KeyPairID, kd.Reason)
+        }
+        w.WriteHeader(http.StatusNoContent)
+    }
+}
+```
+
+Pass the **exact body bytes** the platform delivered. The signature is computed over `<unix_ts>.<raw_body>` — re-marshaling the JSON before verifying drops the signature on the floor.
+
+`VerifyWebhook` returns one of three sentinel errors on signature failure (`ErrSignatureMismatch`, `ErrTimestampOutOfRange`, `ErrSignatureMalformed`); compare with `errors.Is`. A `VerifyWebhookAt` variant takes an explicit `time.Time` for testing.
+
+### Dedup by Flock-Event-Id
+
+Webhook delivery is at-least-once. Persist `evt.ID` (also exposed as the `Flock-Event-Id` HTTP header) and short-circuit re-deliveries.
 
 ## Errors
 
-Every API failure surfaces as a typed error. Pivot via `errors.As`, never on a status code:
+Every API failure surfaces as a typed error. Pivot via `errors.As`, never on a raw status code:
 
 ```go
 var ve *donationsembed.ValidationError
@@ -110,75 +249,32 @@ default:
 }
 ```
 
-| HTTP | Concrete type                  |
-|------|--------------------------------|
-| 400  | `*ValidationError`             |
-| 401  | `*AuthError`                   |
-| 403  | `*ForbiddenError`              |
-| 404  | `*NotFoundError`               |
-| 409  | `*ConflictError`               |
-| 422  | `*ValidationError`             |
-| 429  | `*RateLimitError` (`RetryAfter time.Duration`) |
-| 502  | `*BadGatewayError`             |
-| 503  | `*ServiceUnavailableError`     |
-| other| `*APIError`                    |
+| HTTP | Concrete type |
+| --- | --- |
+| 400 / 422 | `*ValidationError` |
+| 401 | `*AuthError` |
+| 403 | `*ForbiddenError` |
+| 404 | `*NotFoundError` |
+| 409 | `*ConflictError` |
+| 429 | `*RateLimitError` (`RetryAfter time.Duration`) |
+| 502 | `*BadGatewayError` |
+| 503 | `*ServiceUnavailableError` |
+| Other | `*APIError` |
 
 All concrete types embed `*APIError`, so `errors.As(err, &apiErr)` always works against the base type.
 
-## Retries
+## Full documentation
 
-The default `*Client` retries `5xx` and `429` responses three times with exponential backoff + jitter. `Retry-After` (seconds or HTTP-date) is honoured exactly on `429`. Override with options:
+The full reference — every endpoint, every error code, the webhook event catalogue with payload schemas, and operations guidance — lives at [1stflock.com/developers/donations-embed/](https://1stflock.com/developers/donations-embed/).
 
-```go
-c, _ := donationsembed.New("sk_test_…",
-    donationsembed.WithRetries(0),                  // disable retries
-    donationsembed.WithTimeout(5*time.Second),      // shorter per-request timeout
-    donationsembed.WithBaseURL("https://api.sandbox.1stflock.com"),
-    donationsembed.WithLogger(os.Stderr),           // request log line per call
-)
-```
+## Vendor neutrality
 
-You can also bring your own `*http.Client`:
-
-```go
-my := &http.Client{Timeout: 60 * time.Second, Transport: myInstrumentedTransport}
-c, _ := donationsembed.New("sk_test_…", donationsembed.WithHTTPClient(my))
-```
-
-## Endpoints
-
-| Method                       | Endpoint                                     |
-|------------------------------|----------------------------------------------|
-| `ListDonations(ctx, params)` | `GET  /v1/embed/donations`                   |
-| `GetDonation(ctx, id)`       | `GET  /v1/embed/donations/{id}`              |
-| `RefundDonation(ctx, id, params, opts)` | `POST /v1/embed/donations/{id}/refund` |
-| `ListRecurring(ctx, params)` | `GET  /v1/embed/recurring`                   |
-| `CancelRecurring(ctx, id, opts)` | `POST /v1/embed/recurring/{id}/cancel`   |
-| `TestWebhook(ctx, eventType, opts)` | `POST /v1/embed/webhooks/test`         |
-
-## Examples
-
-Three runnable examples ship with the SDK:
-
-- `examples/verify_webhook/` — HTTP server that verifies + dispatches each event type
-- `examples/refund_donation/` — CLI that issues a full or partial refund with an idempotency key
-- `examples/stream_recurring/` — paginates the entire recurring schedule list and prints each row
-
-```bash
-go run ./examples/verify_webhook
-go run ./examples/refund_donation -donation 8a1b9c4d-… -amount 1000
-go run ./examples/stream_recurring -status active
-```
-
-## Thread safety
-
-A `*Client` is safe for concurrent use across goroutines once constructed. Per-call options (`WithIdempotencyKey`, `WithHeader`, …) are passed positionally to each method and never mutate `Client` state.
-
-## Versioning
-
-Tagged with semver. The `Version` constant is emitted in the `User-Agent` header. Breaking changes ship in major releases only; struct fields may grow in minors (additive only).
+This SDK never names the underlying payment processor, bank-link service, or any other third-party vendor in customer-facing strings. Donations carry vendor-neutral identifiers (`ProcessorTransactionID`, `ProcessorRefundID`, `ProcessorSubscriptionID`); errors route through 1st Flock's own taxonomy. The underlying integrations are an implementation detail and may change without notice — your code never has to.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE) at the module root. Use of the SDK is also
-subject to the [1st Flock SDK terms of service](https://1stflock.com/legal/sdk-terms).
+MIT — see [LICENSE](./LICENSE).
+
+## Reporting issues
+
+File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues) with the label `donations-embed-go`.

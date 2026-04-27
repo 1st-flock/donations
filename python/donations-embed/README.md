@@ -1,13 +1,10 @@
 # onefirstflock-donations-embed
 
-Server-side Python SDK for the [1st Flock Donations Embed API][api-docs]. Typed
-async client, constant-time webhook signature verification, and Pydantic v2
-models for every documented request, response, and webhook payload.
+Server-side Python SDK for the 1st Flock Donations Embed API. Async-first client built on `httpx`, typed Pydantic v2 models for every payload, and a constant-time HMAC-SHA256 webhook verifier. FastAPI / Starlette / Django friendly.
 
-- **Python:** 3.10+
-- **Async:** httpx-based client (`asyncio` + `anyio`)
-- **Typed:** strict mypy clean; Pydantic v2 throughout
-- **Tested:** 130+ unit tests covering signer, client, models, errors, retries
+[![PyPI version](https://img.shields.io/pypi/v/onefirstflock-donations-embed.svg)](https://pypi.org/project/onefirstflock-donations-embed/)
+[![Python versions](https://img.shields.io/pypi/pyversions/onefirstflock-donations-embed.svg)](https://pypi.org/project/onefirstflock-donations-embed/)
+[![License](https://img.shields.io/pypi/l/onefirstflock-donations-embed.svg)](./LICENSE)
 
 ## Install
 
@@ -17,9 +14,132 @@ pip install onefirstflock-donations-embed
 uv add onefirstflock-donations-embed
 ```
 
+The package name on PyPI is `onefirstflock-donations-embed`; the import name is `donations_embed`. Requires Python 3.10 or newer.
+
 ## Quickstart
 
-### Verify a webhook in FastAPI
+```python
+import asyncio
+import os
+from donations_embed import Client
+
+
+async def main() -> None:
+    async with Client(api_key=os.environ["FLOCK_SECRET_KEY"]) as client:
+        page = await client.list_donations(limit=25)
+        for donation in page.donations:
+            print(donation.id, donation.gross_amount_cents, donation.status)
+
+
+asyncio.run(main())
+```
+
+Run this against a sandbox key (`sk_test_…`) and any donation made through the embed (e.g. with sandbox card `4111 1111 1111 1111`, exp `10/29`, CVV `123`) shows up here within a few seconds.
+
+## Configuration
+
+Generate keys in the 1st Flock account portal under **Donations Setup → Embed Keys** ([full guide](https://1stflock.com/developers/donations-embed/)). The server SDK requires a **secret** key:
+
+- **Secret keys** (`sk_live_…`, `sk_test_…`) — server-only. Never ship a secret key to a browser. Store in environment variables, your secrets manager, or a settings library.
+- **Webhook signing secret** — issued separately when you create or rotate a webhook endpoint. Used by `verify_webhook` to authenticate inbound deliveries. Store alongside the secret key.
+
+The constructor rejects publishable keys (`pk_…`) at construction time with a clear `ValueError` so misconfiguration surfaces synchronously rather than as a confusing 401.
+
+```python
+from donations_embed import Client
+
+client = Client(
+    api_key=os.environ["FLOCK_SECRET_KEY"],
+    # Optional overrides:
+    base_url="https://api.sandbox.1stflock.com",  # also auto-resolved by sk_test_ prefix
+    max_retries=3,    # retries on 5xx + transient network errors
+    timeout=30.0,     # per-request timeout in seconds
+)
+```
+
+For long-lived applications (FastAPI lifespan, Django async middleware), construct once at startup and call `await client.aclose()` on shutdown. For one-off scripts use the async-context-manager form (`async with Client(...) as client:`) so connection pools are cleaned up automatically.
+
+## Test mode
+
+Pass a sandbox key (`sk_test_…`) — the SDK routes to the sandbox cluster automatically based on the `_test_` prefix. No real money moves. Same code path, same wire format, same webhook events. Donations show up in the hub with a **TEST** badge and never appear in the production ledger.
+
+## Common tasks
+
+### List + paginate donations
+
+```python
+async def stream_all_donations() -> None:
+    async with Client(api_key=os.environ["FLOCK_SECRET_KEY"]) as client:
+        cursor: str | None = None
+        while True:
+            page = await client.list_donations(cursor=cursor, limit=200)
+            for donation in page.donations:
+                await sync_to_ledger(donation)
+            if page.next_cursor is None:
+                break
+            cursor = page.next_cursor
+```
+
+Filter by fund or donor email:
+
+```python
+building_only = await client.list_donations(fund_id="general")
+sams_history = await client.list_donations(donor_email="sam@example.com")
+```
+
+### Fetch a single donation
+
+```python
+donation = await client.get_donation("8a1b9c4d-1234-4321-9abc-def012345678")
+print(donation.confirmation_id, donation.gross_amount_cents)
+```
+
+Cross-organization access deliberately collapses to `404` (`NotFoundError`) so you cannot use the API to confirm whether a UUID belongs to another tenant.
+
+### Refund a donation
+
+```python
+from donations_embed import Client, idempotency_key
+
+# Full refund:
+await client.refund_donation(donation_id)
+
+# Partial refund with an idempotency key (safe to retry on network blip):
+refund = await client.refund_donation(
+    donation_id,
+    amount_cents=1000,
+    reason="Donor adjustment",
+    idempotency_key=idempotency_key("refund"),
+)
+print(refund.processor_refund_id, refund.refund_amount_cents)
+```
+
+`idempotency_key("refund")` returns a tagged UUID like `"refund:1f2dab36-2a55-4f11-bdc8-2a2a4a95b001"`. Replays of the same key return the original response without re-contacting the gateway.
+
+### List + cancel recurring schedules
+
+```python
+page = await client.list_recurring(status="active", limit=100)
+for recurring in page.recurring:
+    if donor_opted_out(recurring.donor_email):
+        await client.cancel_recurring(
+            recurring.id,
+            idempotency_key=idempotency_key("cancel-recurring"),
+        )
+```
+
+### Fire a synthetic webhook (integration test)
+
+```python
+result = await client.test_webhook("donation.completed")
+print("test event id:", result.event_id)
+```
+
+The synthetic event's `data.object.synthetic` flag is set so downstream code can branch on it.
+
+## Webhook verification
+
+Verify every inbound delivery with `verify_webhook` — constant-time HMAC-SHA256 comparison plus a 5-minute timestamp tolerance to defeat replays.
 
 ```python
 import os
@@ -27,14 +147,14 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from donations_embed import (
     DonationCompletedEvent,
     DonationRefundedEvent,
-    WebhookSignatureError,
-    WebhookTimestampError,
-    WebhookFormatError,
+    KeyFrozenEvent,
+    WebhookError,
     verify_webhook,
 )
 
 app = FastAPI()
 WEBHOOK_SECRET = os.environ["FLOCK_WEBHOOK_SECRET"]
+
 
 @app.post("/webhooks/donations")
 async def receive_webhook(
@@ -44,8 +164,8 @@ async def receive_webhook(
     body = await request.body()
     try:
         event = verify_webhook(body, flock_signature, WEBHOOK_SECRET)
-    except (WebhookSignatureError, WebhookTimestampError, WebhookFormatError):
-        # Always return 401 — never confirm which check failed.
+    except WebhookError:
+        # Always 401 — never confirm which check failed.
         raise HTTPException(status_code=401, detail="invalid signature") from None
 
     match event:
@@ -53,262 +173,70 @@ async def receive_webhook(
             await enqueue_receipt(event.data.object)
         case DonationRefundedEvent():
             await reverse_receipt(event.data.object)
+        case KeyFrozenEvent():
+            await alert_on_call(event.data.object)
         case _:
             pass  # Ignore unknown event types.
 
-    # Always 2xx after a successful verify; the platform retries on non-2xx.
     return {"status": "ok"}
 ```
 
-### Issue a refund
+Pass the **exact body bytes** the platform delivered. Re-serializing the JSON before verifying will invalidate the signature.
 
-```python
-import os
-from donations_embed import Client, idempotency_key
-
-async def refund_a_donation(donation_id: str) -> None:
-    async with Client(api_key=os.environ["FLOCK_API_KEY"]) as client:
-        result = await client.refund_donation(
-            donation_id,
-            amount_cents=1000,            # $10.00 partial refund (omit for full)
-            reason="Donor adjustment",
-            idempotency_key=idempotency_key("refund"),
-        )
-        print(result.processor_refund_id, result.refund_amount_cents)
-```
-
-### List donations + paginate
-
-```python
-async def stream_all_donations() -> None:
-    async with Client(api_key=os.environ["FLOCK_API_KEY"]) as client:
-        cursor: str | None = None
-        while True:
-            page = await client.list_donations(cursor=cursor, limit=200)
-            for donation in page.donations:
-                print(donation.id, donation.gross_amount_cents, donation.status)
-            if page.next_cursor is None:
-                break
-            cursor = page.next_cursor
-```
-
-## Authentication
-
-The SDK requires a **secret key** issued by the platform — `sk_live_…` for
-production or `sk_test_…` for sandbox. Publishable keys (`pk_…`) are
-browser-only and are rejected at construction with a `ValueError`.
-
-Never hard-code secret keys. Pull them from environment variables, your
-secrets manager, or a settings library:
-
-```python
-from donations_embed import Client
-
-client = Client(api_key=os.environ["FLOCK_API_KEY"])
-```
-
-To target the sandbox environment instead:
-
-```python
-client = Client(
-    api_key="sk_test_…",
-    base_url="https://api.sandbox.1stflock.com",
-)
-```
-
-## Webhooks
-
-The SDK exposes constant-time signature verification compatible with the
-platform's `Flock-Signature` header (HMAC-SHA256 over `"<unix_ts>.<raw_body>"`,
-5-minute timestamp tolerance, multi-secret rotation grace window).
-
-```python
-from donations_embed import verify_webhook, verify_webhook_async
-
-# Sync (use from sync handlers / worker threads):
-event = verify_webhook(body, signature_header, secret)
-
-# Async (use from inside async middleware):
-event = await verify_webhook_async(body, signature_header, secret)
-```
-
-`event` is the discriminated union `WebhookEvent`. Use `match` (Python 3.10+)
-or `isinstance` to dispatch by type:
-
-```python
-from donations_embed import (
-    DonationCreatedEvent,
-    DonationCompletedEvent,
-    DonationFailedEvent,
-    DonationRefundedEvent,
-    RecurringActivatedEvent,
-    RecurringCancelledEvent,
-    RecurringPaymentFailedEvent,
-    RecurringPaymentSucceededEvent,
-    KeyFrozenEvent,
-)
-
-match event:
-    case DonationCompletedEvent():
-        ...
-    case DonationRefundedEvent():
-        ...
-```
-
-### Verification failures
-
-`verify_webhook` raises distinct exceptions so you can log failure modes
-separately even though the HTTP response should be the same `401` in every
-case:
-
-| Exception                  | Cause                                            |
-| -------------------------- | ------------------------------------------------ |
-| `WebhookFormatError`       | `Flock-Signature` header is malformed/missing    |
-| `WebhookTimestampError`    | Timestamp outside 5-minute tolerance (replay)    |
-| `WebhookSignatureError`    | Wrong secret or tampered body                    |
-
-All inherit from `WebhookError`, which inherits from `DonationsEmbedError`.
+`verify_webhook` raises typed exceptions on failure (`WebhookFormatError`, `WebhookTimestampError`, `WebhookSignatureError` — all inherit from `WebhookError`) so you can log distinct failure modes even though the HTTP response is the same `401` in every case. An async wrapper, `verify_webhook_async`, is also provided for `await`-based middleware.
 
 ### Dedup by `Flock-Event-Id`
 
-Webhook delivery is at-least-once. Persist `event.id` (also exposed as the
-`Flock-Event-Id` HTTP header) and short-circuit re-deliveries:
-
-```python
-if await already_processed(event.id):
-    return {"status": "ok"}
-await record_event(event.id)
-```
+Webhook delivery is at-least-once. Persist `event.id` (also exposed as the `Flock-Event-Id` HTTP header) and short-circuit re-deliveries.
 
 ## Errors
 
-Every API call raises a typed exception on a non-2xx response. Catch the
-common base (`ApiError`) for blanket handling, or pivot on specific
-subclasses for domain logic:
+Every API call raises a typed exception on a non-2xx response.
+
+| HTTP status | Exception |
+| --- | --- |
+| 400 / 422 | `ValidationError` |
+| 401 | `AuthError` |
+| 403 | `ForbiddenError` |
+| 404 | `NotFoundError` |
+| 409 | `ConflictError` |
+| 410 | `GoneError` |
+| 429 | `RateLimitError` (carries `retry_after`) |
+| 502 | `BadGatewayError` |
+| 503 | `ServiceUnavailableError` |
+| Other | `ApiError` |
+
+All inherit from `ApiError` and expose `status_code`, `code`, `message`, `details`, and `request_id`.
 
 ```python
-from donations_embed import (
-    ApiError,
-    AuthError,
-    BadGatewayError,
-    ConflictError,
-    ForbiddenError,
-    GoneError,
-    NotFoundError,
-    RateLimitError,
-    ServiceUnavailableError,
-    ValidationError,
-)
+from donations_embed import ApiError, ConflictError, NotFoundError, RateLimitError
 
 try:
     refund = await client.refund_donation(donation_id, amount_cents=1000)
 except RateLimitError as exc:
     await asyncio.sleep(exc.retry_after or 1)
-    # ... retry
+    return await retry()
 except ConflictError:
-    log.warning("Donation %s already fully refunded", donation_id)
-except (NotFoundError, AuthError, ForbiddenError):
-    raise
+    log.warning("Donation %s already refunded", donation_id)
+except NotFoundError:
+    log.warning("Donation %s not found", donation_id)
 except ApiError as exc:
-    log.error("Refund failed: status=%s code=%s message=%s",
-              exc.status_code, exc.code, exc.message)
+    log.error("API error %s %s: %s", exc.status_code, exc.code, exc.message)
     raise
 ```
 
-| HTTP status | Exception                  |
-| ----------- | -------------------------- |
-| 400 / 422   | `ValidationError`          |
-| 401         | `AuthError`                |
-| 403         | `ForbiddenError`           |
-| 404         | `NotFoundError`            |
-| 409         | `ConflictError`            |
-| 410         | `GoneError`                |
-| 429         | `RateLimitError`           |
-| 502         | `BadGatewayError`          |
-| 503         | `ServiceUnavailableError`  |
-| other       | `ApiError`                 |
+## Full documentation
 
-Every exception carries:
+The full reference — every endpoint, every error code, the webhook event catalogue with payload schemas, and operations guidance — lives at [1stflock.com/developers/donations-embed/](https://1stflock.com/developers/donations-embed/).
 
-- `status_code: int`
-- `code: str | None` — stable, machine-readable identifier from the response body
-- `message: str` — human-readable description
-- `details: dict | None` — optional extra data
-- `request_id: str | None` — server correlation ID (`x-request-id` header)
+## Vendor neutrality
 
-`RateLimitError` additionally exposes `retry_after: float | None` parsed from
-the `Retry-After` response header.
+This SDK never names the underlying payment processor, bank-link service, or any other third-party vendor in customer-facing strings. Donations carry vendor-neutral identifiers (`processor_transaction_id`, `processor_refund_id`, `processor_subscription_id`); errors route through 1st Flock's own taxonomy. The underlying integrations are an implementation detail and may change without notice — your code never has to.
 
-## Retries
+## License
 
-The transport retries 5xx responses (500/502/503/504) and transient network
-errors (`httpx.ConnectError`, timeouts, etc.) with exponential backoff and
-jitter. 4xx responses and 429s are NEVER auto-retried — they're caller errors
-or back-pressure that the application must handle.
+MIT — see [LICENSE](./LICENSE).
 
-```python
-client = Client(
-    api_key=os.environ["FLOCK_API_KEY"],
-    max_retries=5,    # default: 3
-    timeout=15.0,     # default: 30.0 seconds
-)
-```
+## Reporting issues
 
-## Idempotency
-
-Mutating endpoints (`refund_donation`, `cancel_recurring`) accept an
-`idempotency_key` argument that is forwarded as the `Idempotency-Key` HTTP
-header. Replays return the original response without performing the
-side effect a second time.
-
-`idempotency_key()` generates a fresh tagged UUID:
-
-```python
-from donations_embed import idempotency_key
-
-key = idempotency_key("refund")  # → "refund:1f2dab36-2a55-4f11-bdc8-2a2a4a95b001"
-await client.refund_donation(donation_id, amount_cents=1000, idempotency_key=key)
-```
-
-## Sharing an HTTP client
-
-Pass a pre-configured `httpx.AsyncClient` to share connection pools, set a
-proxy, or inject test transports. The SDK will not close a caller-supplied
-client.
-
-```python
-import httpx
-from donations_embed import Client
-
-shared_http = httpx.AsyncClient(proxies="http://corp-proxy:3128")
-client = Client(api_key="sk_live_…", http_client=shared_http)
-```
-
-## Examples
-
-See [`examples/`](./examples/):
-
-- [`verify_webhook.py`](./examples/verify_webhook.py) — minimal FastAPI endpoint
-- [`refund_donation.py`](./examples/refund_donation.py) — issue a partial refund
-- [`stream_recurring.py`](./examples/stream_recurring.py) — paginate recurring
-  schedules and cancel inactive ones
-
-## Versioning
-
-This SDK follows [semantic versioning](https://semver.org/). The 1.x line
-guarantees backwards compatibility for the public surface — anything imported
-from the top-level `donations_embed` package. Internal modules prefixed with
-an underscore (`_http`, `_idempotency`, `_version`) are NOT part of the
-public API and may change between minor versions.
-
-## Development
-
-```bash
-cd donations-embed
-uv sync --all-extras
-uv run pytest -v
-uv run mypy src
-uv run ruff check src tests
-```
-
-[api-docs]: https://docs.1stflock.com/donations-embed
+File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues) with the label `donations-embed-python`.
