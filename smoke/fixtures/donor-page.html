@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>1st Flock Smoke Donor Page</title>
+    <style>
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        max-width: 540px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        background: #f7f8fa;
+        color: #1f2937;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-bottom: 0.5rem;
+      }
+      .meta {
+        font-size: 0.85rem;
+        color: #6b7280;
+        margin-bottom: 1.5rem;
+      }
+      flock-donate {
+        display: block;
+        margin-top: 1rem;
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 1rem;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Smoke test donor page</h1>
+    <p class="meta">
+      Static fixture served by the donations-embed smoke suite. The
+      <code>&lt;flock-donate&gt;</code> element below is loaded against the
+      seeded sandbox tenant — every action goes through the same code path
+      a real donor would hit.
+    </p>
+
+    <!--
+      Bundle path is templated by the preview server. In SMOKE_MODE=local
+      this points back to the same server which serves the locally-built
+      IIFE bundle from donations/node/donations-embed/dist/.
+    -->
+    <script src="{{embed_bundle_url}}" defer></script>
+
+    <flock-donate
+      publishable-key="{{publishable_key}}"
+      theme="light"
+      data-testid="flock-donate-root"
+    ></flock-donate>
+
+    <script>
+      // The embed's apiBaseUrl is a JS-only property (not an HTML
+      // attribute) by design — production hosts pin to api.1stflock.com
+      // via the bundle constant, and override per-environment in their
+      // build. The smoke needs to point it at the orchestrator's
+      // ephemeral http://127.0.0.1:<port> URL, so we set the property
+      // after the element upgrades.
+      (function () {
+        var apiBase = "{{api_base_url}}";
+        function patch() {
+          var el = document.querySelector("flock-donate");
+          if (!el) return;
+          // Wait for the custom element to be defined so the property
+          // setter on the class instance lands on the upgraded element.
+          customElements.whenDefined("flock-donate").then(function () {
+            try {
+              el.apiBaseUrl = apiBase;
+              // Force re-init so the new base URL is picked up by the
+              // backend client.
+              if (el.publishableKey) {
+                var pk = el.publishableKey;
+                el.publishableKey = "";
+                el.publishableKey = pk;
+              }
+            } catch (err) {
+              console.error("[smoke fixture] apiBaseUrl patch failed:", err);
+            }
+          });
+        }
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", patch);
+        } else {
+          patch();
+        }
+      })();
+    </script>
+
+    <p class="meta">
+      pk: <code>{{publishable_key}}</code><br />
+      api: <code>{{api_base_url}}</code>
+    </p>
+  </body>
+</html>
