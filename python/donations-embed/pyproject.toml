@@ -1,0 +1,88 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "onefirstflock-donations-embed"
+version = "1.0.0"
+description = "Server-side Python SDK for the 1st Flock Donations Embed API — typed client, webhook signature verification, and event models."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+    { name = "1st Flock", email = "developers@1stflock.com" },
+]
+keywords = ["donations", "webhooks", "1stflock", "fundraising", "sdk"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.5",
+    "tenacity>=8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-httpx>=0.30",
+    "mypy>=1.13",
+    "ruff>=0.8",
+]
+
+[project.urls]
+Homepage = "https://gitlab.com/1st-flock/donations"
+Documentation = "https://docs.1stflock.com/donations-embed/python"
+Repository = "https://gitlab.com/1st-flock/donations"
+Source = "https://gitlab.com/1st-flock/donations/-/tree/main/python/donations-embed"
+Issues = "https://gitlab.com/1st-flock/donations/-/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/donations_embed"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM", "RET", "RUF"]
+ignore = [
+    # Allow asserts in our test suite + private mock fixtures.
+    "B011",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "error",
+    "ignore::DeprecationWarning:pydantic.*:",
+]

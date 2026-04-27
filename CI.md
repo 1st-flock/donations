@@ -1,104 +1,98 @@
 # CI matrix — `gitlab.com/1st-flock/donations`
 
-This is the **public source-availability mirror** for the 1st Flock
-donations SDK family — three runtime targets in one repo:
+This is the **PUBLIC, PRIMARY** repository for the 1st Flock donations
+SDK family — five customer-facing packages in one repo:
 
 ```
 gitlab.com/1st-flock/donations.git
 ├── node/
-│   ├── donations-embed/         (mirrored from libraries-node-donations-embed)
-│   ├── donations-embed-react/   (mirrored from libraries-node-donations-embed)
-│   └── donations-embed-node/    (mirrored from libraries-node-donations-embed)
+│   ├── donations-embed/         (browser web component)
+│   ├── donations-embed-react/   (React wrapper)
+│   └── donations-embed-node/    (server SDK)
 ├── python/
-│   └── donations-embed/         (mirrored from libraries-python-donations-embed)
-└── go/
-    └── donations-embed/         (mirrored from libraries-go-donations-embed)
+│   └── donations-embed/         (Python SDK)
+├── go/
+│   └── donations-embed/         (Go SDK)
+└── cross-sdk-fixtures/          (canonical webhook contract fixtures)
 ```
 
-Source of truth for development is the corresponding internal monorepo.
-Each internal monorepo runs the full **stringent security gate suite**
-before mirroring; this repo re-runs a tighter subset of those gates on
-every push as defense in depth — so a corrupted mirror, manual push, or
-tampered branch cannot reach the public package indices (npm / PyPI /
-`proxy.golang.org`) without re-validation.
+This repo is the source of truth — all 5 SDKs are developed and
+released here. There is **no** mirror, no upstream internal monorepo,
+no cross-project CI plumbing. The pipeline runs real tests and pushes
+real artifacts to npm / PyPI / `proxy.golang.org`.
 
-## Defense-in-depth gates
+## Pipeline overview
 
-All gates fail hard — there is no soft-fail mode.
+```
+stages: test → security → publish
+```
 
-### Always-on (every push, MR, tag)
+| Trigger | Stages that fire |
+|---|---|
+| Merge request | `test` (only the languages whose subtree changed) |
+| Push to `main` | `test` (only the languages whose subtree changed) |
+| Release tag (e.g. `node/donations-embed/v1.0.0`) | ALL `test` jobs + that package's `security` job + that package's `publish` job |
 
-| Job | Image | Purpose |
+### Stage: `test`
+
+One job per language. Each is gated by `changes:` so a Python-only edit
+does not run Go tests on every commit. On a release tag, ALL three
+fire as defense in depth before any publish lands.
+
+| Job | Image | What it runs |
 |---|---|---|
-| `security:secrets-scan` | `zricethezav/gitleaks:latest` | gitleaks against the working tree — fail on any committed credential. |
-| `security:license-check` | `alpine:latest` | Top-level `LICENSE` present, MIT, copyright "1st Flock". |
-| `security:path-leak-scan` | `alpine:latest` | No `/Users/`, `/home/`, `/root/`, `/private/var/folders/` strings in shipped files. |
-| `security:vendor-leak-scan` | `alpine:latest` | No NMI / Plaid / Cloudflare / Anthropic / Stripe / Braintree / Adyen in customer-facing strings (allowed in URLs and `//` / `#` single-line comments). |
+| `test:node` | `node:25-alpine` | `pnpm install` + `pnpm -r typecheck` + `pnpm -r lint` + `pnpm -r build` + `pnpm -r test` |
+| `test:python` | `python:3.13-alpine` | `uv venv` + `uv pip install -e .[dev]` + `ruff check` + `pytest -v` |
+| `test:go` | `golang:1.22-alpine` | `go mod download` + `go vet` + `gofmt -l` + `go build` + `go test ./... -race -count=1 -v` |
 
-### Scoped per subtree (only when that subtree changed, plus on its tag)
+### Stage: `security`
 
-| Job | Triggers on | Purpose |
+Stringent gate suite per package. Tag-pushes only. The harness
+(`ci/security-gates.sh`) auto-detects package type and applies the
+appropriate gates:
+
+| Gate | Node | Python | Go |
+|---|:--:|:--:|:--:|
+| `secrets-scan` (gitleaks) | yes | yes | yes |
+| `license-check` (LICENSE present + MIT + manifest field) | yes | yes | yes |
+| `path-leak-scan` (no `/Users/`, `/home/`, etc.) | yes | yes | yes |
+| `vendor-leak-scan` (no NMI/Plaid/etc. outside URL strings & comments) | yes | yes | yes |
+| `vuln-scan` (`npm audit` / `pip-audit` / `govulncheck`) | yes | yes | yes |
+| `repro-build` (build twice, sha256 compare) | yes | (SOURCE_DATE_EPOCH) | yes |
+| `sri-verify` (subresource-integrity manifest) | embed only | — | — |
+| `sbom-verify` (CycloneDX 1.5+ generation + integrity) | embed only | — | — |
+| `tarball-audit` (verify nothing extraneous shipped) | yes | yes | — |
+| `tag-version-match` (tag version == manifest version) | yes | yes | yes (path) |
+
+The `tag-version-match` gate is configured per job with
+`TAG_VERSION_MATCH_PREFIX` and `TAG_VERSION_MATCH_SEPARATOR` so it
+accepts the public-mirror tag format (`node/donations-embed/v1.0.0`)
+rather than the legacy `donations-embed-v1.0.0` format.
+
+### Stage: `publish`
+
+One job per package, fired by its release tag. Each `needs:` its
+language's `test` job + its package's `security` job to be green.
+
+| Job | Tag pattern | Publishes to |
 |---|---|---|
-| `test:go` | `changes: go/donations-embed/**/*` + tag `go/donations-embed/v*` | go vet + gofmt + go build + go test -race |
-| `security:go-vuln` | `changes: go/donations-embed/**/*` + tag `go/donations-embed/v*` | `govulncheck ./...` |
-
-The Node and Python subtrees do not currently have language-specific
-test/vuln gates here because customers consume those packages from
-npm / PyPI rather than from this repo's tree. The internal monorepo
-runs the full per-language gate suite before the source mirror is
-pushed, and this repo's always-on gates catch everything (secrets,
-license, path leaks, vendor leaks) that the source-tree mirror can
-introduce.
-
-## Mirror flow (upstream)
-
-```
-Internal monorepo                                      This (public) repo
-──────────────────                                     ─────────────────
-  developer commits + pushes
-  release tag (e.g. donations-embed-v1.2.3)
-                │
-                ▼
-  test:<lang>:donations-embed (per-language test suite)
-                │
-                ▼
-  security-gates:donations-embed
-   (stringent gate suite)
-                │
-                ▼
-  publish:<lang>:<package>:registry  ──► npm / PyPI
-                │
-                ▼
-  publish:<lang>:<package>:mirror    ──► git push to gitlab.com/1st-flock/donations
-                                            (subtree replaced atomically;
-                                             tag pushed in this repo's
-                                             public format, see "Tag formats" below)
-                                                       │
-                                                       ▼
-                                             THIS PIPELINE RUNS
-                                             (always-on + per-subtree gates)
-                                                       │
-                                                       ▼
-                                       Customers `git clone --branch <tag>`
-                                       or `go get` resolves directly off
-                                       the Go module subpath tag.
-```
+| `publish:node:donations-embed` | `node/donations-embed/v*` | npm `@1st-flock/donations-embed` |
+| `publish:node:donations-embed-react` | `node/donations-embed-react/v*` | npm `@1st-flock/donations-embed-react` |
+| `publish:node:donations-embed-node` | `node/donations-embed-node/v*` | npm `@1st-flock/donations-embed-node` |
+| `publish:python:donations-embed` | `python/donations-embed/v*` | PyPI `onefirstflock-donations-embed` |
+| `publish:go:donations-embed` | `go/donations-embed/v*` | (no publish — `proxy.golang.org` resolves directly off the git tag; the job re-runs vet/build/test as a final smoke and prints the consumer install command) |
 
 ## Tag formats
 
-Each subtree is tagged with its public-style prefix so the layout reads
-naturally on the GitLab tag list and (for Go) so the module proxy can
-resolve subpath tags.
-
-| Subtree | Tag prefix | Example |
+| Subtree | Tag pattern | Example |
 |---|---|---|
-| `node/donations-embed/` | `node/donations-embed/v` | `node/donations-embed/v1.2.3` |
-| `node/donations-embed-react/` | `node/donations-embed-react/v` | `node/donations-embed-react/v1.0.4` |
-| `node/donations-embed-node/` | `node/donations-embed-node/v` | `node/donations-embed-node/v0.9.1` |
-| `python/donations-embed/` | `python/donations-embed/v` | `python/donations-embed/v1.0.0` |
-| `go/donations-embed/` | `go/donations-embed/v` | `go/donations-embed/v1.0.0` |
+| `node/donations-embed/` | `^node/donations-embed/v\d+\.\d+\.\d+$` | `node/donations-embed/v1.2.3` |
+| `node/donations-embed-react/` | `^node/donations-embed-react/v\d+\.\d+\.\d+$` | `node/donations-embed-react/v1.0.4` |
+| `node/donations-embed-node/` | `^node/donations-embed-node/v\d+\.\d+\.\d+$` | `node/donations-embed-node/v0.9.1` |
+| `python/donations-embed/` | `^python/donations-embed/v\d+\.\d+\.\d+$` | `python/donations-embed/v1.0.0` |
+| `go/donations-embed/` | `^go/donations-embed/v\d+\.\d+\.\d+$` | `go/donations-embed/v1.0.0` |
 
-The Go format (`go/donations-embed/v1.0.0`) is **required** by Go's
+The Go format (`go/donations-embed/vX.Y.Z`) is **required** by Go's
 nested-module convention — the prefix matches the module's subpath
 inside the repo so `proxy.golang.org` can resolve
 `gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0` to the
@@ -114,47 +108,80 @@ correct tag.
 | `onefirstflock-donations-embed` | `pip install onefirstflock-donations-embed` |
 | Go SDK | `go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0` |
 
-The Go consumption path reads directly from this repo via
-`proxy.golang.org`. The four npm + PyPI packages are consumed from
-their respective registries; this repo is provided so customers can
-audit, fork, or pin the source at any released tag.
-
 ## Verification commands (local)
 
+Each language can be verified independently from the repo root:
+
 ```bash
-# Go subtree (full test + vuln scan)
+# All Node packages (pnpm workspace)
+pnpm install
+pnpm -r typecheck
+pnpm -r lint
+pnpm -r build
+pnpm -r test
+
+# Python
+cd python/donations-embed
+uv venv && source .venv/bin/activate
+uv pip install -e ".[dev]"
+ruff check src tests
+pytest -v
+deactivate
+
+# Go
 cd go/donations-embed
 go vet ./...
 test -z "$(gofmt -l .)"
 go build ./...
 go test ./... -race -count=1
-go install golang.org/x/vuln/cmd/govulncheck@latest
-govulncheck ./...
-
-# Always-on gates (from repo root)
-gitleaks detect --source=. --no-git --redact -v --no-banner
-test -f LICENSE && grep -q '^MIT License' LICENSE
-grep -rEn '(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|/root/|/private/var/folders/)' \
-  --include='*.go' --include='*.ts' --include='*.tsx' --include='*.py' --include='*.md' \
-  --exclude-dir=.git . && echo 'FAIL' || echo 'OK'
 ```
 
-## Required secrets
+The repo-root security gate suite can also be run locally per package:
 
-None. All publish writes from internal monorepos use GitLab's
-auto-injected `CI_JOB_TOKEN` plus a one-time cross-project allowlist
-on this repo:
+```bash
+bash ci/security-gates.sh node/donations-embed
+bash ci/security-gates.sh node/donations-embed-react
+bash ci/security-gates.sh node/donations-embed-node
+bash ci/security-gates.sh python/donations-embed
+bash ci/security-gates.sh go/donations-embed
+```
 
-> Settings → CI/CD → Job token permissions → Allowlist:
->   - `gitlab.com/1st-flock/libraries-node-donations-embed` (push, push tags)
->   - `gitlab.com/1st-flock/libraries-python-donations-embed` (push, push tags)
->   - `gitlab.com/1st-flock/libraries-go-donations-embed` (push, push tags)
+The `tag-version-match` gate no-ops locally (no `CI_COMMIT_TAG`).
 
-This pipeline itself uses only public Docker images and the
-auto-provided `CI_JOB_TOKEN`. Nothing to rotate.
+## Required CI variables
+
+The operator must set these once in the project's CI/CD settings
+(Settings → CI/CD → Variables). Mark both as **Masked** and
+**Protected**.
+
+| Variable | Source | Used by |
+|---|---|---|
+| `NPM_TOKEN` | npmjs.com → automation token, scope `@1st-flock`, role `Publish` | `publish:node:donations-embed`, `publish:node:donations-embed-react`, `publish:node:donations-embed-node` |
+| `PYPI_TOKEN` | pypi.org → API token, scope `onefirstflock-donations-embed` | `publish:python:donations-embed` |
+
+The Go publish path requires no token (it just verifies the tag and
+prints the install command; `proxy.golang.org` does the rest).
+
+## Cutting a release
+
+1. Open an MR with the change.
+2. Bump the relevant package's version in its manifest:
+   - Node → `node/<pkg>/package.json` `version` field
+   - Python → `python/donations-embed/pyproject.toml` `[project] version`
+   - Go → no manifest version (the tag IS the version)
+3. Merge to `main` once the test pipeline is green.
+4. Tag the release on `main`:
+
+   ```bash
+   git tag node/donations-embed/v1.0.1
+   git push origin node/donations-embed/v1.0.1
+   ```
+
+5. The tag pipeline runs all test jobs + the package's security gates
+   + its publish job. Watch it through to green.
 
 ## Reporting issues
 
-If a public mirror lands a corrupt subtree, **file the bug in the
-internal monorepo** for that language. Fixes go upstream and the next
-release cycle will overwrite this repo's subtree from the new tag.
+File issues at <https://gitlab.com/1st-flock/donations/-/issues>. The
+repo is public; security-sensitive reports should be marked
+Confidential or emailed to <security@1stflock.com>.

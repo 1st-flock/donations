@@ -1,0 +1,153 @@
+/**
+ * Generate a CycloneDX 1.5 SBOM for the *production* dependency graph.
+ *
+ * Plan 9A: produces `dist/sbom.json` listing only the runtime deps
+ * (lit, lit-html, @lit/context, and their transitive runtime closure).
+ * Dev/test/build deps are excluded because they don't ship to customers
+ * and don't belong in the supply-chain inventory the security team
+ * audits.
+ *
+ * Why the indirection through a tmp dir?
+ *   `@cyclonedx/cyclonedx-npm` shells out to `npm ls` (or `pnpm ls` if
+ *   invoked under pnpm). pnpm v10 dropped the `--all` and `--omit=dev`
+ *   flags cyclonedx-npm relies on, so calling it directly fails with
+ *   "Unknown options: 'all', 'omit'".
+ *
+ *   Workaround: we copy the package.json into a temp directory with all
+ *   workspace deps stripped, run `npm install --package-lock-only
+ *   --omit=dev` to materialize a `package-lock.json` describing only
+ *   the prod closure, then point cyclonedx-npm at THAT lockfile in
+ *   `--package-lock-only` mode (which is npm-version-agnostic).
+ *
+ *   This means the SBOM is built from the npm registry's view of the
+ *   prod deps — which is exactly what customers get when they run
+ *   `npm install @1st-flock/donations-embed`. So the SBOM faithfully
+ *   represents the published package's supply chain.
+ */
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkgRoot = path.join(__dirname, "..");
+const distDir = path.join(pkgRoot, "dist");
+const pkgPath = path.join(pkgRoot, "package.json");
+
+// 1. Read the real package.json + strip workspace + peer deps.
+const pkg = JSON.parse(await fs.readFile(pkgPath, "utf8"));
+const stripWorkspace = (deps) => {
+	if (!deps) return;
+	for (const [k, v] of Object.entries(deps)) {
+		if (typeof v === "string" && v.startsWith("workspace:")) {
+			delete deps[k];
+		}
+	}
+};
+const sbomPkg = {
+	...pkg,
+	// Drop the workspace peer/optional deps — `npm install` in a vacuum
+	// can't resolve them and they're not part of the published package's
+	// runtime closure anyway (the embed is self-contained at runtime).
+	peerDependencies: undefined,
+	peerDependenciesMeta: undefined,
+};
+stripWorkspace(sbomPkg.dependencies);
+stripWorkspace(sbomPkg.devDependencies);
+// Clean up undefined keys for tidy serialization.
+for (const k of Object.keys(sbomPkg)) {
+	if (sbomPkg[k] === undefined) delete sbomPkg[k];
+}
+
+// 2. Materialize a temp project + npm-lockfile-only install.
+const tmpRoot = await fs.mkdtemp(
+	path.join(os.tmpdir(), "donations-embed-sbom-"),
+);
+try {
+	await fs.writeFile(
+		path.join(tmpRoot, "package.json"),
+		`${JSON.stringify(sbomPkg, null, 2)}\n`,
+	);
+
+	console.log(`SBOM: generating lockfile in ${tmpRoot}`);
+	execFileSync("npm", ["install", "--package-lock-only", "--omit=dev"], {
+		cwd: tmpRoot,
+		stdio: ["ignore", "inherit", "inherit"],
+		// Clear npm_execpath so we use real npm, not pnpm — cyclonedx-npm
+		// inherits the same env and we want the npm code path consistently.
+		env: { ...process.env, npm_execpath: "" },
+	});
+
+	// 3. Locate cyclonedx-npm (installed as our devDep).
+	const cyclonedxBin = path.join(
+		pkgRoot,
+		"node_modules",
+		".bin",
+		"cyclonedx-npm",
+	);
+	await fs.access(cyclonedxBin).catch(() => {
+		throw new Error(
+			`cyclonedx-npm not found at ${cyclonedxBin} — run \`pnpm install\` first`,
+		);
+	});
+
+	// 4. Generate the SBOM, pointing at the temp lockfile.
+	const sbomOutPath = path.join(distDir, "sbom.json");
+	await fs.mkdir(distDir, { recursive: true });
+	console.log(`SBOM: invoking cyclonedx-npm → ${sbomOutPath}`);
+	execFileSync(
+		cyclonedxBin,
+		[
+			"--output-format",
+			"JSON",
+			"--output-file",
+			sbomOutPath,
+			"--spec-version",
+			"1.5",
+			"--omit",
+			"dev",
+			"--package-lock-only",
+			"--mc-type",
+			"library",
+			"--output-reproducible",
+			path.join(tmpRoot, "package.json"),
+		],
+		{
+			stdio: ["ignore", "inherit", "inherit"],
+			env: { ...process.env, npm_execpath: "" },
+		},
+	);
+
+	// 5. Sanity-check.
+	const sbom = JSON.parse(await fs.readFile(sbomOutPath, "utf8"));
+	if (sbom.specVersion !== "1.5") {
+		throw new Error(
+			`SBOM specVersion mismatch: expected 1.5, got ${sbom.specVersion}`,
+		);
+	}
+	if (sbom.bomFormat !== "CycloneDX") {
+		throw new Error(
+			`SBOM bomFormat mismatch: expected CycloneDX, got ${sbom.bomFormat}`,
+		);
+	}
+	const componentCount = (sbom.components ?? []).length;
+	console.log(
+		`SBOM: ${componentCount} prod components written to ${sbomOutPath}`,
+	);
+	if (componentCount === 0) {
+		throw new Error("SBOM has zero components — generation failed silently");
+	}
+	// Verify lit + lit-html are present (smoke test on the prod deps).
+	const names = new Set((sbom.components ?? []).map((c) => c.name));
+	for (const required of ["lit", "lit-html"]) {
+		if (!names.has(required)) {
+			throw new Error(`SBOM missing expected runtime component: ${required}`);
+		}
+	}
+} finally {
+	// Clean up the temp dir even on failure — there's nothing useful in
+	// it and the OS will gc it eventually but we'd rather be tidy.
+	await fs.rm(tmpRoot, { recursive: true, force: true });
+}

@@ -1,0 +1,357 @@
+/**
+ * `BackendClient` — thin typed wrapper around `fetch()` for the four
+ * browser-cohort endpoints the donor flow consumes:
+ *
+ *   - `GET  /v1/embed/config`              — org profile, theme, funds, rates
+ *   - `GET  /v1/embed/funds`               — fund list
+ *   - `POST /v1/embed/sessions`            — start session, get tokens
+ *   - `POST /v1/embed/sessions/:id/confirm`— submit tokenized payment
+ *
+ * Authentication: `Authorization: Bearer <publishable_key>`. The publishable
+ * key is bound to a list of Origin headers server-side; the browser already
+ * sends Origin on every CORS request so we don't add it ourselves.
+ *
+ * Error mapping (per spec §6.3):
+ *   - `402` → "Your card was declined. Try a different card or use bank
+ *     transfer." (override with server `user_message` when present)
+ *   - `410` → "This donation flow has expired. Please refresh and try
+ *     again."
+ *   - `429` → "Too many requests. Please try again in a minute."
+ *   - `503` → "Donations are temporarily unavailable. Please try again
+ *     shortly."
+ *   - other 4xx → server-provided `message` (or generic fallback)
+ *   - other 5xx → "Something went wrong. Please try again."
+ *   - network failure → status `0`, code `network_error`, retryable=true
+ *
+ * Vendor-visibility note: NONE of the user messages here mention any
+ * third-party vendor by name. Per 1st Flock's vendor-neutrality policy,
+ * customer-facing strings always say "card" / "bank transfer", never the
+ * processor or bank-link service brand.
+ */
+
+import { DEFAULT_API_BASE_URL, EMBED_VERSION } from "../constants.js";
+
+// ---------------------------------------------------------------------------
+// Wire types — shapes mirror openapi.yaml
+// ---------------------------------------------------------------------------
+
+export interface EmbedOrg {
+	id: string;
+	name: string;
+	logo_url?: string | null;
+}
+
+export interface EmbedFund {
+	id: string;
+	name: string;
+	is_default: boolean;
+}
+
+export interface EmbedRates {
+	card_pct: number;
+	card_fixed_cents: number;
+	ach_pct: number;
+	ach_fixed_cents: number;
+	ach_cap_cents?: number | null;
+}
+
+export interface EmbedTax {
+	ein?: string | null;
+	deductible: boolean;
+}
+
+export interface EmbedConfig {
+	organization: EmbedOrg;
+	theme: Record<string, unknown>;
+	/**
+	 * Hub-managed theme overrides. The customer can set
+	 * `trust_footer_visible: false` here for white-label deployments
+	 * (drops the "Processed by 1st Flock" footer); other keys are
+	 * theme-token overrides consumed by the theme-resolver.
+	 */
+	theme_json?: { trust_footer_visible?: boolean; [k: string]: unknown } | null;
+	suggested_amounts_cents: number[];
+	frequencies: Array<"one_time" | "weekly" | "monthly" | "annual">;
+	funds: EmbedFund[];
+	rates: EmbedRates;
+	card_tokenization_public_key: string;
+	tax: EmbedTax;
+}
+
+export interface SessionCreateInput {
+	draft_amount_cents?: number | null;
+	draft_fund_ids?: string[] | null;
+	ach?: boolean;
+}
+
+export interface SessionCreated {
+	session_id: string;
+	expires_at: string;
+	card_tokenization_public_key: string;
+	bank_link_token?: string | null;
+}
+
+export interface ConfirmAddress {
+	line1: string;
+	line2?: string | null;
+	city: string;
+	state: string;
+	postal_code: string;
+	country: string;
+}
+
+export interface ConfirmDonor {
+	name: string;
+	email: string;
+	address?: ConfirmAddress | null;
+}
+
+export interface ConfirmAllocation {
+	fund_id: string;
+	amount_cents: number;
+}
+
+export interface ConfirmRecurringSchedule {
+	interval: "weekly" | "monthly" | "annual";
+	interval_count?: number;
+	start_date: string;
+}
+
+export interface ConfirmCardPayment {
+	type: "card";
+	card_token: string;
+}
+
+export interface ConfirmAchPayment {
+	type: "ach";
+	bank_public_token: string;
+	bank_account_id: string;
+}
+
+export type ConfirmPayment = ConfirmCardPayment | ConfirmAchPayment;
+
+export interface ConfirmInput {
+	donor: ConfirmDonor;
+	allocations: ConfirmAllocation[];
+	frequency: "one_time" | "weekly" | "monthly" | "annual";
+	recurring_schedule?: ConfirmRecurringSchedule | null;
+	cover_fees?: boolean;
+	payment: ConfirmPayment;
+}
+
+export interface ConfirmPaymentMethod {
+	type: "card" | "ach";
+	last4: string;
+	brand?: string | null;
+}
+
+export interface ConfirmResponse {
+	confirmation_id: string;
+	donation_id: string;
+	base_amount_cents: number;
+	fee_cents: number;
+	amount_charged_cents: number;
+	payment_method: ConfirmPaymentMethod;
+	recurring_id?: string | null;
+}
+
+export type FundList = EmbedFund[];
+
+// ---------------------------------------------------------------------------
+// ApiError
+// ---------------------------------------------------------------------------
+
+export interface ApiErrorInit {
+	status: number;
+	code: string;
+	userMessage: string;
+	retryable: boolean;
+	details?: Record<string, unknown>;
+}
+
+/**
+ * Typed error thrown by `BackendClient` for every non-2xx response and
+ * every network failure. `userMessage` is donor-safe and vendor-neutral;
+ * `code` is a stable identifier suitable for analytics and i18n keys.
+ */
+export class ApiError extends Error {
+	readonly status: number;
+	readonly code: string;
+	readonly userMessage: string;
+	readonly retryable: boolean;
+	readonly details?: Record<string, unknown>;
+
+	constructor(init: ApiErrorInit) {
+		super(init.userMessage);
+		this.name = "ApiError";
+		this.status = init.status;
+		this.code = init.code;
+		this.userMessage = init.userMessage;
+		this.retryable = init.retryable;
+		this.details = init.details;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Status → user-facing message defaults (spec §6.3)
+// ---------------------------------------------------------------------------
+
+const USER_MESSAGE_FOR_STATUS: Record<number, string> = {
+	402: "Your card was declined. Try a different card or use bank transfer.",
+	410: "This donation flow has expired. Please refresh and try again.",
+	429: "Too many requests. Please try again in a minute.",
+	503: "Donations are temporarily unavailable. Please try again shortly.",
+};
+
+const GENERIC_4XX_MESSAGE = "Something went wrong with your request.";
+const GENERIC_5XX_MESSAGE = "Something went wrong. Please try again.";
+
+function defaultUserMessageFor(status: number): string {
+	if (USER_MESSAGE_FOR_STATUS[status]) return USER_MESSAGE_FOR_STATUS[status];
+	if (status >= 500) return GENERIC_5XX_MESSAGE;
+	return GENERIC_4XX_MESSAGE;
+}
+
+function defaultRetryableFor(status: number): boolean {
+	if (status === 429) return true;
+	if (status >= 500) return true;
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// BackendClient
+// ---------------------------------------------------------------------------
+
+export interface BackendClientOptions {
+	publishableKey: string;
+	/** Override the default `https://api.1stflock.com` base URL (e.g. for sandbox). */
+	baseUrl?: string;
+	/** Override fetch — useful for tests; defaults to global `fetch`. */
+	fetch?: typeof globalThis.fetch;
+}
+
+export class BackendClient {
+	private readonly publishableKey: string;
+	private readonly baseUrl: string;
+	private readonly _fetch: typeof globalThis.fetch;
+
+	constructor(opts: BackendClientOptions) {
+		this.publishableKey = opts.publishableKey;
+		// Normalize baseUrl by stripping a trailing slash so callers can pass
+		// either form without producing `//v1/...` URLs.
+		this.baseUrl = (opts.baseUrl ?? DEFAULT_API_BASE_URL).replace(/\/$/, "");
+		// Bind to globalThis so tests that spy on `globalThis.fetch` after
+		// construction see their spy invoked.
+		this._fetch =
+			opts.fetch ??
+			((input: RequestInfo | URL, init?: RequestInit) =>
+				globalThis.fetch(input, init));
+	}
+
+	getConfig(): Promise<EmbedConfig> {
+		return this.request<EmbedConfig>("GET", "/v1/embed/config");
+	}
+
+	listFunds(): Promise<FundList> {
+		return this.request<FundList>("GET", "/v1/embed/funds");
+	}
+
+	createSession(input: SessionCreateInput = {}): Promise<SessionCreated> {
+		return this.request<SessionCreated>("POST", "/v1/embed/sessions", input);
+	}
+
+	confirmSession(
+		sessionId: string,
+		input: ConfirmInput,
+	): Promise<ConfirmResponse> {
+		const path = `/v1/embed/sessions/${encodeURIComponent(sessionId)}/confirm`;
+		return this.request<ConfirmResponse>("POST", path, input);
+	}
+
+	private async request<T>(
+		method: "GET" | "POST",
+		path: string,
+		body?: unknown,
+	): Promise<T> {
+		const url = `${this.baseUrl}${path}`;
+		const headers: Record<string, string> = {
+			Authorization: `Bearer ${this.publishableKey}`,
+			"Content-Type": "application/json",
+			"X-1stFlock-Embed-Version": EMBED_VERSION,
+		};
+		const init: RequestInit = { method, headers };
+		if (body !== undefined && method !== "GET") {
+			init.body = JSON.stringify(body);
+		}
+		let response: Response;
+		try {
+			response = await this._fetch(url, init);
+		} catch (err) {
+			throw new ApiError({
+				status: 0,
+				code: "network_error",
+				userMessage:
+					"Connection problem. Please check your network and try again.",
+				retryable: true,
+				details: { cause: err instanceof Error ? err.message : String(err) },
+			});
+		}
+		if (!response.ok) {
+			throw await this.toApiError(response);
+		}
+		// 204 No Content edge case: return empty object; callers that expect
+		// shaped responses won't hit this path on Plan 4D's four endpoints.
+		if (response.status === 204) {
+			return {} as T;
+		}
+		return (await response.json()) as T;
+	}
+
+	private async toApiError(res: Response): Promise<ApiError> {
+		const status = res.status;
+		let parsed: {
+			code?: string;
+			error_code?: string;
+			message?: string;
+			user_message?: string;
+			retryable?: boolean;
+			details?: Record<string, unknown>;
+		} = {};
+		const text = await res.text().catch(() => "");
+		if (text) {
+			try {
+				parsed = JSON.parse(text);
+			} catch {
+				// Non-JSON body — fall through to status defaults.
+			}
+		}
+		const code = parsed.error_code ?? parsed.code ?? `http_${status}`;
+		// Prefer server-provided user_message (ConfirmFailure shape) when
+		// present; otherwise fall back to the generic 4xx server `message`
+		// for non-special-cased status codes; otherwise to the spec-default
+		// per status code.
+		let userMessage: string;
+		if (parsed.user_message) {
+			userMessage = parsed.user_message;
+		} else if (
+			parsed.message &&
+			!USER_MESSAGE_FOR_STATUS[status] &&
+			status < 500
+		) {
+			userMessage = parsed.message;
+		} else {
+			userMessage = defaultUserMessageFor(status);
+		}
+		const retryable =
+			typeof parsed.retryable === "boolean"
+				? parsed.retryable
+				: defaultRetryableFor(status);
+		return new ApiError({
+			status,
+			code,
+			userMessage,
+			retryable,
+			details: parsed.details,
+		});
+	}
+}
