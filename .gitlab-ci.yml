@@ -1,0 +1,187 @@
+---
+# Defense-in-depth CI for gitlab.com/1st-flock/donations (public).
+#
+# This is the public source-availability mirror for the 1st Flock
+# donations SDK family. Each language sub-tree is populated on tag push
+# from its internal monorepo (libraries-{node,python,go}-donations-embed)
+# AFTER that monorepo's full stringent security suite has passed.
+#
+# This pipeline re-runs a tighter subset of those gates on every push
+# scoped per subtree (a Node-only push doesn't need to run the Go vet /
+# govulncheck suite, etc) so a corrupted mirror, a manual push, or a
+# tampered branch cannot reach the public package indices (npm / PyPI /
+# proxy.golang.org) without re-validation.
+#
+# Stages:
+#   - test:     per-subtree language tests (Go = go vet/fmt/build/race-test)
+#   - security: gitleaks + license + path-leak + vendor-leak + per-lang vuln-scan
+
+stages:
+  - test
+  - security
+
+default:
+  tags:
+    - saas-linux-small-arm64
+
+# ---------------------------------------------------------------------------
+# test:go — go vet + gofmt + build + race-enabled tests for the Go subtree
+#
+# Runs on any change under go/donations-embed/ (push, MR, tag). The Go
+# proxy serves the directory tree directly, so the gating here is the
+# last line of defense before customers can `go get` a corrupt commit.
+# ---------------------------------------------------------------------------
+test:go:
+  stage: test
+  image: golang:1.22-alpine
+  before_script:
+    - apk add --no-cache git
+  script:
+    - cd go/donations-embed
+    - go mod download
+    - go vet ./...
+    - test -z "$(gofmt -l .)" || { echo 'gofmt would rewrite files:'; gofmt -l .; exit 1; }
+    - go build ./...
+    - go test ./... -race -count=1 -v
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["go/donations-embed/**/*"]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["go/donations-embed/**/*"]
+    - if: $CI_COMMIT_TAG =~ /^go\/donations-embed\/v/
+
+# ---------------------------------------------------------------------------
+# security:secrets-scan — gitleaks
+#
+# Runs on every push / MR / tag regardless of which subtree changed.
+# Catches any committed credential anywhere in the tree. --no-git scans
+# the working directory (the repo is shallow-cloned by default in CI;
+# --no-git avoids needing full history). --redact ensures any detected
+# secret is never echoed back into the public CI log.
+# ---------------------------------------------------------------------------
+security:secrets-scan:
+  stage: security
+  image: zricethezav/gitleaks:latest
+  script:
+    - gitleaks detect --source=. --no-git --redact -v --no-banner
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# ---------------------------------------------------------------------------
+# security:license-check — top-level LICENSE present + MIT
+# ---------------------------------------------------------------------------
+security:license-check:
+  stage: security
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache grep
+  script:
+    - test -f LICENSE || { echo 'ERROR: LICENSE missing'; exit 1; }
+    - grep -q '^MIT License' LICENSE || { echo 'ERROR: LICENSE not MIT'; exit 1; }
+    - grep -q 'Copyright .* 1st Flock' LICENSE || { echo 'ERROR: LICENSE copyright not 1st Flock'; exit 1; }
+    - test -f README.md || { echo 'ERROR: README.md missing'; exit 1; }
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# ---------------------------------------------------------------------------
+# security:path-leak-scan — filesystem-path leaks
+#
+# Customers' machines never see /Users/, /home/, /root/, /private/var/...
+# A leak through the public mirror would expose dev-machine identity AND
+# make the SDK look amateurish. Hard fail.
+# ---------------------------------------------------------------------------
+security:path-leak-scan:
+  stage: security
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache grep
+  script:
+    - |
+      # Scan customer-facing source + bundled docs. CI definition files
+      # (.gitlab-ci.yml, CI.md) are excluded by name — they contain the
+      # gate's own regex literal which would otherwise self-trip; they
+      # are CI metadata, not customer-shipped artifacts.
+      if grep -rEn '(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|/root/|/private/var/folders/)' \
+          --include='*.go' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
+          --include='*.py' --include='*.md' --include='*.mod' --include='*.toml' \
+          --include='*.json' --include='*.yaml' --include='*.yml' \
+          --exclude='.gitlab-ci.yml' --exclude='CI.md' \
+          --exclude-dir=.git . ; then
+        echo 'FAIL: filesystem path leak detected (see lines above)'
+        exit 1
+      fi
+    - echo 'path-leak-scan: clean'
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# ---------------------------------------------------------------------------
+# security:vendor-leak-scan — third-party vendor name leaks
+#
+# Customers must see "1st Flock" everywhere — never NMI, Plaid,
+# Cloudflare, Anthropic, Stripe, Braintree, Adyen — outside of:
+#   1. URL strings (cdn.plaid.com, secure.nmi.com, plaid.com/docs etc).
+#   2. Source-code comments (// ... or # ... single-line; block comments
+#      are not currently filtered — keep block comments vendor-free).
+# Anything else fails the gate.
+# ---------------------------------------------------------------------------
+security:vendor-leak-scan:
+  stage: security
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache grep
+  script:
+    - |
+      # CI definition files (.gitlab-ci.yml, CI.md) are excluded — they
+      # name the vendors as part of the gate definition itself.
+      VENDORS='\b(NMI|Plaid|Cloudflare|Anthropic|Stripe|Braintree|Adyen)\b'
+      HITS="$(grep -rEn "${VENDORS}" \
+        --include='*.go' --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' \
+        --include='*.py' --include='*.md' \
+        --exclude='.gitlab-ci.yml' --exclude='CI.md' \
+        --exclude-dir=.git . 2>/dev/null \
+        | grep -vE '(secure\.nmi\.com|cdn\.plaid\.com|https://stripe\.com/docs|https://plaid\.com/docs)' \
+        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
+        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
+        || true)"
+      if [ -n "${HITS}" ]; then
+        echo 'FAIL: vendor-name leak in customer-facing context:'
+        echo "${HITS}"
+        exit 1
+      fi
+      echo 'vendor-leak-scan: clean'
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# ---------------------------------------------------------------------------
+# security:go-vuln — govulncheck against the Go subtree
+#
+# Hard fail on any high/critical advisory in the public Go dependency
+# tree (which for this SDK is the standard library only — but as soon
+# as a go-stdlib CVE lands the gate trips and any subsequent publish
+# stops). Scoped to `changes: go/donations-embed/**/*` to avoid running
+# on Node/Python-only commits.
+# ---------------------------------------------------------------------------
+security:go-vuln:
+  stage: security
+  image: golang:1.22-alpine
+  before_script:
+    - apk add --no-cache git
+    - go install golang.org/x/vuln/cmd/govulncheck@latest
+    - export PATH="${PATH}:$(go env GOPATH)/bin"
+  script:
+    - cd go/donations-embed
+    - govulncheck ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["go/donations-embed/**/*"]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["go/donations-embed/**/*"]
+    - if: $CI_COMMIT_TAG =~ /^go\/donations-embed\/v/
