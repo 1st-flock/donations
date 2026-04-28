@@ -68,7 +68,11 @@ case "${PACKAGE_TYPE}" in
     # ('distribution marked as editable'). Instead, freeze the env to a
     # requirements file with --exclude-editable and audit that.
     uv pip install --quiet pip-audit
-    REQ_FILE="$(mktemp /tmp/donations-embed.requirements.XXXXXX.txt)"
+    # busybox mktemp doesn't accept a .txt suffix in the template;
+    # generate a base path then redirect to one with the .txt extension.
+    REQ_FILE_BASE="$(mktemp /tmp/donations-embed-requirements.XXXXXX)"
+    REQ_FILE="${REQ_FILE_BASE}.txt"
+    mv "${REQ_FILE_BASE}" "${REQ_FILE}"
     trap 'rm -f "${REQ_FILE}"' EXIT
     uv pip freeze --exclude-editable > "${REQ_FILE}"
     echo "vuln-scan: auditing $(wc -l < "${REQ_FILE}" | tr -d ' ') non-editable deps from frozen env"
