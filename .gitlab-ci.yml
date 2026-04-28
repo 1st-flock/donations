@@ -310,19 +310,21 @@ smoke:e2e:full:
 # `<pkg>-v` format.
 
 # Reusable base for Node security gates.
+#
+# gitleaks is installed by downloading the prebuilt arm64 binary from the
+# project's GitHub Releases — avoids the Go-toolchain version dance entirely
+# (gitleaks v8.30+ requires Go ≥ 1.24 to `go install`, which would force us
+# to either bump the security image or vendor an older gitleaks tag).
 .security_node_base:
   stage: security
   image: public.ecr.aws/docker/library/node:25-alpine
+  variables:
+    GITLEAKS_VERSION: "8.30.1"
   before_script:
-    - apk add --no-cache bash git openssl python3 py3-pip go
-    # Pin gitleaks to v8.18.4 — newer versions require Go ≥ 1.24 which our
-    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
-    # series compatible with Go 1.22 and covers the same secret patterns.
-    # Note: v8.18-era used the old module path github.com/zricethezav/gitleaks
-    # (renamed to github.com/gitleaks/gitleaks at v8.20+). The CLI binary is
-    # identical; we just need to install via the matching module path.
-    - go install github.com/zricethezav/gitleaks/v8@v8.18.4
-    - export PATH="${PATH}:$(go env GOPATH)/bin"
+    - apk add --no-cache bash git openssl python3 py3-pip curl tar
+    - |
+      curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz" \
+        | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     - npm install -g pnpm@9
     - pnpm install --frozen-lockfile
 
@@ -362,18 +364,14 @@ security:python:donations-embed:
   variables:
     TAG_VERSION_MATCH_PREFIX: "python/donations-embed"
     TAG_VERSION_MATCH_SEPARATOR: "/v"
+    GITLEAKS_VERSION: "8.30.1"
   before_script:
-    - apk add --no-cache bash git openssl curl go nodejs npm
+    - apk add --no-cache bash git openssl curl tar nodejs npm
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    # Pin gitleaks to v8.18.4 — newer versions require Go ≥ 1.24 which our
-    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
-    # series compatible with Go 1.22 and covers the same secret patterns.
-    # Note: v8.18-era used the old module path github.com/zricethezav/gitleaks
-    # (renamed to github.com/gitleaks/gitleaks at v8.20+). The CLI binary is
-    # identical; we just need to install via the matching module path.
-    - go install github.com/zricethezav/gitleaks/v8@v8.18.4
-    - export PATH="${PATH}:$(go env GOPATH)/bin"
+    - |
+      curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz" \
+        | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
     - bash ci/security-gates.sh python/donations-embed
@@ -382,19 +380,21 @@ security:python:donations-embed:
 
 security:go:donations-embed:
   stage: security
-  image: public.ecr.aws/docker/library/golang:1.22-alpine
+  # Use a NEWER Go for the security stage so govulncheck @latest installs
+  # cleanly (it requires Go ≥ 1.25 as of v1.3). The Go SDK source itself
+  # still pins go 1.22 in its go.mod — that's a SDK-level version statement,
+  # not a build-toolchain requirement; govulncheck reads the .mod and
+  # matches advisories against it regardless of the running Go version.
+  image: public.ecr.aws/docker/library/golang:1.25-alpine
   variables:
     TAG_VERSION_MATCH_PREFIX: "go/donations-embed"
     TAG_VERSION_MATCH_SEPARATOR: "/v"
+    GITLEAKS_VERSION: "8.30.1"
   before_script:
-    - apk add --no-cache bash git openssl python3 nodejs npm
-    # Pin gitleaks to v8.18.4 — newer versions require Go ≥ 1.24 which our
-    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
-    # series compatible with Go 1.22 and covers the same secret patterns.
-    # Note: v8.18-era used the old module path github.com/zricethezav/gitleaks
-    # (renamed to github.com/gitleaks/gitleaks at v8.20+). The CLI binary is
-    # identical; we just need to install via the matching module path.
-    - go install github.com/zricethezav/gitleaks/v8@v8.18.4
+    - apk add --no-cache bash git openssl python3 nodejs npm curl tar
+    - |
+      curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz" \
+        | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     - go install golang.org/x/vuln/cmd/govulncheck@latest
     - export PATH="${PATH}:$(go env GOPATH)/bin"
   script:
