@@ -327,6 +327,13 @@ smoke:e2e:full:
         | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     - npm install -g pnpm@9
     - pnpm install --frozen-lockfile
+    # Build all workspace packages once up-front in topological order.
+    # Several gates need the built dist (repro-build runs `pnpm build`
+    # again per package; sri-verify, sbom-verify, tarball-audit all
+    # inspect dist/). Cross-package type lookups in donations-embed-react
+    # also resolve via package.json `types` → `./dist/index.d.ts`,
+    # which only exists after build.
+    - pnpm -r build
 
 security:node:donations-embed:
   extends: .security_node_base
