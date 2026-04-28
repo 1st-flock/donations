@@ -24,7 +24,7 @@ Pick the language that matches your existing stack. There is no functional reaso
 
 | | TypeScript / Node | Python | Go |
 | --- | --- | --- | --- |
-| Package | `@1st-flock/donations-embed-node` | `onefirstflock-donations-embed` | `gitlab.com/1st-flock/libraries/go/donations-embed` |
+| Package | `@1st-flock/donations-embed-node` | `onefirstflock-donations-embed` | `gitlab.com/1st-flock/donations/go/donations-embed` |
 | Minimum runtime | Node 18.17 | Python 3.10 | Go 1.22 |
 | Style | Async (native `fetch`) | Async (`httpx`-based) | Synchronous (`net/http`) |
 | Models | Plain typed objects | Pydantic v2 | Plain structs |

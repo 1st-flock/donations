@@ -312,9 +312,11 @@ export default async function handler(
 | Field | Value |
 | --- | --- |
 | Card number | `4111 1111 1111 1111` |
-| Expiry | Any future date |
-| CVV | Any 3 digits |
-| ZIP | Any valid postal code |
+| Expiry | `10/29` (any future date works) |
+| CVV | `123` (any 3 digits work) |
+| ZIP | Any valid postal code (no AVS validation in sandbox) |
+
+The same canonical sandbox card is documented under [Getting Started → Sandbox testing](../getting-started#sandbox-testing) along with the failure-path tester (`4000 0000 0000 0002`).
 
 6. Watch your Next.js server console — you should see the webhook arrive a second or two after the donation completes.
 7. Open the Hub's **Donations** tab to confirm the donation appears with a **TEST** badge.

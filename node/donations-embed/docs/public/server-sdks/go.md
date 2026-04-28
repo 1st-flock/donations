@@ -21,7 +21,7 @@ The Go SDK is a typed, zero-dependency client for the Donations Embed Customer S
 ## Install
 
 ```bash
-go get gitlab.com/1st-flock/libraries/go/donations-embed@v1.0.0
+go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0
 ```
 
 Requires Go 1.22 or newer. No third-party dependencies.
@@ -35,7 +35,7 @@ import (
     "log"
     "os"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {
@@ -195,9 +195,11 @@ Your endpoint receives a normal-looking event whose `data.object.synthetic` flag
 
 ## Verify a webhook
 
-The verifier is constant-time. It returns a parsed envelope on success; returns one of `*WebhookFormatError`, `*WebhookTimestampError`, or `*WebhookSignatureError` on failure.
+The verifier is constant-time. It returns a parsed envelope on success; on failure it returns an error that wraps one of `ErrSignatureMalformed`, `ErrSignatureMismatch`, or `ErrTimestampOutOfRange`. Use `errors.Is` to dispatch on the failure mode.
 
 Pass the **exact** body bytes you received over the wire. The signature is computed over `<unix_ts>.<raw_body>` — if you decode and re-marshal the JSON before verifying, the bytes change and the signature will not match.
+
+The signing secret is passed as `[]byte` (not `string`) — convert with `[]byte(os.Getenv("FLOCK_WEBHOOK_SECRET"))` at the call site.
 
 ### `net/http` handler
 
@@ -211,11 +213,11 @@ import (
     "net/http"
     "os"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {
-    secret := os.Getenv("FLOCK_WEBHOOK_SECRET")
+    secret := []byte(os.Getenv("FLOCK_WEBHOOK_SECRET"))
 
     http.HandleFunc("/webhooks/flock", func(w http.ResponseWriter, r *http.Request) {
         body, err := io.ReadAll(r.Body)
@@ -226,12 +228,12 @@ func main() {
 
         evt, err := donationsembed.VerifyWebhook(body, r.Header.Get("Flock-Signature"), secret)
         if err != nil {
-            var fmtErr *donationsembed.WebhookFormatError
-            if errors.As(err, &fmtErr) {
+            if errors.Is(err, donationsembed.ErrSignatureMalformed) {
                 http.Error(w, "malformed delivery", http.StatusBadRequest)
                 return
             }
             // Always 401 for signature/timestamp failures — never confirm which check failed.
+            // ErrSignatureMismatch + ErrTimestampOutOfRange both land here.
             http.Error(w, "verification failed", http.StatusUnauthorized)
             return
         }
@@ -266,10 +268,10 @@ import (
     "net/http"
 
     "github.com/go-chi/chi/v5"
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
-func MountWebhooks(r chi.Router, secret string) {
+func MountWebhooks(r chi.Router, secret []byte) {
     r.Post("/webhooks/flock", func(w http.ResponseWriter, r *http.Request) {
         body, err := io.ReadAll(r.Body)
         if err != nil {
@@ -320,7 +322,7 @@ import (
     "log"
     "time"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 amt := int64(1000)
@@ -406,7 +408,12 @@ Mutating endpoints (`RefundDonation`, `CancelRecurring`) accept a `WithIdempoten
 
 ```go
 key := donationsembed.IdempotencyKey("refund")
-// → "refund:1f2dab36-2a55-4f11-bdc8-2a2a4a95b001"
+// → "refund-1f2dab36-2a55-4f11-bdc8-2a2a4a95b001"
+//
+// Note: the Go SDK joins the use-case prefix with "-" (the TypeScript
+// and Python SDKs use ":"). Either separator is accepted by the
+// Idempotency-Key HTTP header — the prefix is purely for grouping in
+// observability tools.
 ```
 
 ## Examples

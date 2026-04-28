@@ -145,11 +145,32 @@ Fires after a successful refund (full or partial). The `refund_amount_cents` fie
 
 ### `recurring.activated`
 
-Fires when a new recurring schedule is created and the first charge succeeds. The `data` object contains both the recurring schedule (`data.object`) AND the underlying first charge (`data.donation`) so customers can correlate without an additional fetch.
+Fires when a new recurring schedule is created and the first charge succeeds. The `data.object` payload is the recurring schedule (id, donor, amount, interval, status, processor_subscription_id). To pair the activation with the underlying first charge, look up the donation row via `client.listDonations({ recurringId: schedule.id })` (or persist the `donation_id` from your own confirm-step handler).
+
+```json
+{
+  "id": "evt_recur_act_001",
+  "type": "recurring.activated",
+  "created": 1717881425,
+  "live_mode": true,
+  "data": {
+    "object": {
+      "id": "5b2c8e10-1ed0-4f0c-bb8a-1234567890ab",
+      "donor": { "name": "Sam Donor", "email": "sam@example.com" },
+      "amount_cents": 5000,
+      "interval": "monthly",
+      "interval_count": 1,
+      "status": "active",
+      "processor_subscription_id": "sub_xxxxxxxx",
+      "created_at": "2026-04-25T18:30:25Z"
+    }
+  }
+}
+```
 
 ### `recurring.payment_succeeded`
 
-Fires after each successful periodic charge. Same shape as `recurring.activated`: `data.object` is the recurring schedule, `data.donation` is the per-cycle charge.
+Fires after each successful periodic charge. Same `data.object` shape as `recurring.activated` (the recurring schedule). The per-cycle donation row is queryable via `client.listDonations({ recurringId: schedule.id })` once the `donation.completed` event also fires for the same cycle.
 
 ### `recurring.payment_failed`
 
@@ -278,20 +299,21 @@ except (WebhookSignatureError, WebhookTimestampError, WebhookFormatError):
 ```go
 import (
     "errors"
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 // rawBody must be the bytes received over the wire.
-secret := os.Getenv("FLOCK_WEBHOOK_SECRET")
+// Pass the signing secret as []byte (not string).
+secret := []byte(os.Getenv("FLOCK_WEBHOOK_SECRET"))
 
 evt, err := donationsembed.VerifyWebhook(rawBody, signatureHeader, secret)
 if err != nil {
-    var fmtErr *donationsembed.WebhookFormatError
-    if errors.As(err, &fmtErr) {
+    if errors.Is(err, donationsembed.ErrSignatureMalformed) {
         http.Error(w, "malformed delivery", http.StatusBadRequest)
         return
     }
     // Always 401 for signature/timestamp failures — never confirm which check failed.
+    // ErrSignatureMismatch + ErrTimestampOutOfRange both land here.
     http.Error(w, "verification failed", http.StatusUnauthorized)
     return
 }

@@ -9,8 +9,9 @@
 //     test_real_donor_flow.py card flow.
 //  2. GetDonation      must round-trip the same row.
 //  3. RefundDonation   partial refund (1¢) against the real donation,
-//     which the embed forwards to NMI sandbox; the
-//     response carries a real ProcessorRefundID.
+//     which the embed forwards to the 1st Flock sandbox
+//     gateway; the response carries a real
+//     ProcessorRefundID.
 //  4. TestWebhook      fires a synthetic donation.completed event;
 //     the orchestrator's webhook sink captures the
 //     delivery + the driver verifies the

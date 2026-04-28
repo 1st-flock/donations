@@ -37,8 +37,8 @@ Initial general-availability release.
 
 #### Browser embed (`@1st-flock/donations-embed`, `https://embed.1stflock.com/v1/flock-donate.js`)
 
-- **Web component** — `<flock-donate>` with seventeen configurable attributes covering keys, render modes, fund and frequency restrictions, fee coverage, recurring opt-in, themes, success modes, amount limits, language, and analytics opt-out.
-- **React wrapper** — `<FlockDonate>` from `@1st-flock/donations-embed-react`. Same seventeen attributes as React props, plus typed `on*` handlers for the five `CustomEvent`s.
+- **Web component** — `<flock-donate>` with eighteen configurable attributes covering keys, render modes, fund and frequency restrictions, fee coverage, recurring opt-in, themes, success modes, amount limits, language, analytics opt-out (`data-no-analytics`), and the trust-footer toggle.
+- **React wrapper** — `<FlockDonate>` from `@1st-flock/donations-embed-react`. Seventeen of the eighteen attributes are mapped as React props (e.g. `data-no-analytics` → `noAnalytics`); plus typed `on*` handlers for the five `CustomEvent`s. The one omitted prop is `trust-footer`; see [Browser Embed → trust-footer](./browser-embed#trust-footer) for a `ref`-based workaround pending the next minor wrapper release.
 - **Three render modes** — `inline`, `modal`, `drawer`.
 - **Four built-in themes** — `modern`, `minimal`, `classic`, `playful`. Per-organisation theming via the Hub.
 - **Four-layer theme precedence** — built-in defaults → preset → Hub theme JSON → CSS custom properties on the element.
@@ -69,7 +69,7 @@ Initial general-availability release.
 - Typed exception hierarchy mirroring the Node SDK.
 - Three runnable examples under `examples/`: FastAPI webhook endpoint, refund CLI, recurring schedule streamer.
 
-##### Go (`gitlab.com/1st-flock/libraries/go/donations-embed` v1.0.0)
+##### Go (`gitlab.com/1st-flock/donations/go/donations-embed` v1.0.0)
 
 - Standard library only. **Zero third-party dependencies.**
 - Requires Go 1.22 or newer.
@@ -114,6 +114,13 @@ Initial general-availability release.
   - [Integration Examples](./integration-examples) — six per-platform recipes.
   - [API Reference](./api-reference) — endpoint-by-endpoint reference.
   - [Operations](./operations) — versioning, deprecation, rate limits.
+
+### Known issues
+
+- **Python wheel `onefirstflock-donations-embed==1.0.0` is unimportable.** The published wheel omits `donations_embed/models/webhook_test.py` (the file ends with `_test.py` and was accidentally matched by the build's test-file exclude pattern). `import donations_embed` raises `ModuleNotFoundError`. **Workaround:** install the prior tagged source via `pip install git+https://gitlab.com/1st-flock/donations@v1.0.0#subdirectory=python/donations-embed` until v1.0.1 is published. **Fix:** v1.0.1 will tighten the wheel's exclude pattern to drop `**/*_test.py` and re-cut the release.
+- **Go SDK webhook errors are sentinels, not error structs.** Customers using `var fmtErr *donationsembed.WebhookFormatError; errors.As(err, &fmtErr)` per pre-1.0 doc snippets will not compile against v1.0.0. The actual API uses sentinel errors: `errors.Is(err, donationsembed.ErrSignatureMalformed)` (and `ErrSignatureMismatch`, `ErrTimestampOutOfRange`). The docs in this changelog and `server-sdks/go.md` were corrected post-publish — re-pull them if you fetched cached copies before 2026-04-28.
+- **Go SDK `IdempotencyKey` joins prefix with `-`, not `:`.** The Go function returns `refund-1f2dab36-…` (the TS / Python equivalents return `refund:1f2dab36-…`). Both forms are accepted by the platform's `Idempotency-Key` header. Cosmetic difference only.
+- **React wrapper does not expose `trust-footer`.** The eighteenth web-component attribute lacks a first-class React prop in v1.0.0. Workaround in [Browser Embed → trust-footer](./browser-embed#trust-footer).
 
 ---
 

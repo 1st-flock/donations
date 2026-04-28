@@ -474,7 +474,7 @@ import (
     "os"
     "time"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func syncRecentDonations(ctx context.Context, c *donationsembed.Client, since time.Time) error {
@@ -579,7 +579,7 @@ import (
     "fmt"
     "time"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func refundWithRetry(ctx context.Context, c *donationsembed.Client, donationID string, amountCents int64) (*donationsembed.RefundResponse, error) {
