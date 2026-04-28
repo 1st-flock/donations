@@ -148,8 +148,15 @@ with zipfile.ZipFile(whl) as z:
 # Wheel layout: src/donations_embed/...  → installs as donations_embed/...
 # Plus a metadata directory: onefirstflock_donations_embed-1.0.0.dist-info/
 ALLOWED_PREFIX = ("donations_embed/",)
-ALLOWED_DIST_INFO_SUFFIX = (".dist-info/METADATA", ".dist-info/WHEEL", ".dist-info/RECORD",
-                             ".dist-info/LICENSE", ".dist-info/top_level.txt", ".dist-info/entry_points.txt")
+ALLOWED_DIST_INFO_SUFFIX = (
+    ".dist-info/METADATA",
+    ".dist-info/WHEEL",
+    ".dist-info/RECORD",
+    ".dist-info/LICENSE",
+    ".dist-info/licenses/LICENSE",  # PEP 639 layout (hatchling, modern setuptools)
+    ".dist-info/top_level.txt",
+    ".dist-info/entry_points.txt",
+)
 
 DISALLOWED_SUBSTR = (
     ".env",
