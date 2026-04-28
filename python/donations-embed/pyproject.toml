@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "onefirstflock-donations-embed"
-version = "1.0.0"
+version = "1.0.1"
 description = "Server-side Python SDK for the 1st Flock Donations Embed API — typed client, webhook signature verification, and event models."
 readme = "README.md"
 license = "MIT"
@@ -50,19 +50,21 @@ Issues = "https://gitlab.com/1st-flock/donations/-/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/donations_embed"]
-# Exclude co-located test files from the published wheel — they live next
-# to the modules they test (per repo convention) but customers don't need
-# them. The tarball-audit gate flags any *_test.py / test_*.py files
-# shipped in the wheel as a release blocker.
+# Exclude pytest test files from the published wheel. We only filter
+# `test_*.py` (the pytest convention this project actually uses) plus
+# `conftest.py`. We deliberately do NOT exclude `*_test.py` — that
+# pattern would also drop production modules that happen to end in
+# `_test.py`, e.g. `donations_embed/models/webhook_test.py` which is
+# the Pydantic model for the `POST /v1/embed/webhooks/test` endpoint.
+# Real tests in this codebase live under `tests/` (outside src/) and
+# never appear in the wheel anyway.
 exclude = [
-    "**/*_test.py",
     "**/test_*.py",
     "**/conftest.py",
 ]
 
 [tool.hatch.build.targets.sdist]
 exclude = [
-    "**/*_test.py",
     "**/test_*.py",
     "**/conftest.py",
     "tests/",

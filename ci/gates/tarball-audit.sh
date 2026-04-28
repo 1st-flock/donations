@@ -163,7 +163,13 @@ DISALLOWED_SUBSTR = (
     "/__pycache__/",
     "tests/",
     "test/",
-    "_test.py",
+    # NOTE: `_test.py` is NOT in this list — it's a Go-style suffix that
+    # also matches legitimate production modules (e.g.
+    # `donations_embed/models/webhook_test.py`, the Pydantic model for
+    # the `POST /v1/embed/webhooks/test` endpoint). Pytest test files
+    # in this codebase use the `test_*.py` prefix convention and live
+    # under `tests/` (outside src/), already caught by the patterns
+    # above.
     ".pyc",
     ".git/",
     ".github/",

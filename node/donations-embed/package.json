@@ -1,6 +1,6 @@
 {
 	"name": "@1st-flock/donations-embed",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Embeddable browser donation flow web component for 1st Flock — registers <flock-donate>",
 	"type": "module",
 	"main": "./dist/index.js",
