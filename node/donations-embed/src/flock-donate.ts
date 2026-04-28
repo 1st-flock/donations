@@ -44,6 +44,11 @@ import { renderDrawer } from "./render-modes/drawer.js";
 import { renderInline } from "./render-modes/inline.js";
 import { renderModal } from "./render-modes/modal.js";
 import type { FlockDonatePortal, PortalKind } from "./render-modes/portal.js";
+import {
+	type EmbedEnvironment,
+	assertKeyMatchesEmbedEnvironment,
+	detectEmbedEnvironment,
+} from "./sdk-environment.js";
 import type { FlockStepConfirmation } from "./steps/confirmation-step.js";
 import type { FlockStepPayment } from "./steps/payment-step.js";
 import type { FlockStepRouter } from "./steps/step-router.js";
@@ -216,6 +221,21 @@ export class FlockDonate extends LitElement {
 	 */
 	@property({ attribute: false })
 	apiBaseUrl: string | undefined;
+
+	/**
+	 * Resolved CDN-load environment for this bundle. Lazily set by
+	 * {@link _validatePublishableKey} (which runs on mount and on every
+	 * `publishable-key` change). Exposed as a read-only getter
+	 * ({@link sdkEnvironment}) so host pages can branch on it for
+	 * analytics or feature gating.
+	 *
+	 * - `"live"` — bundle was served from `payments.1stflock.com`.
+	 * - `"sandbox"` — bundle was served from `sandbox.payments.1stflock.com`.
+	 * - `"unknown"` — anything else (localhost dev, legacy host, custom
+	 *   dev domain). Cross-mismatch enforcement is skipped in this case;
+	 *   the publishable-key prefix is the source of truth.
+	 */
+	private _sdkEnvironment: EmbedEnvironment = "unknown";
 
 	/** Currently mounted portal element (modal/drawer); null when closed. */
 	private _portal: FlockDonatePortal | null = null;
@@ -786,6 +806,12 @@ export class FlockDonate extends LitElement {
 
 	private _validatePublishableKey(): void {
 		const key = this.publishableKey;
+		// Detect the CDN-load environment up front so we can use it both
+		// in the cross-mismatch check (when a key is supplied) and in
+		// the `sdkEnvironment` getter regardless. Detection is cheap —
+		// it reads `document.currentScript?.src` (or `import.meta.url`)
+		// once per call and parses the URL with the global URL ctor.
+		this._sdkEnvironment = detectEmbedEnvironment();
 		if (!key) {
 			console.error("<flock-donate>: 'publishable-key' attribute is required.");
 			return;
@@ -794,7 +820,29 @@ export class FlockDonate extends LitElement {
 			console.error(
 				`<flock-donate>: 'publishable-key' attribute is not a valid pk_(live|test)_… key. Got: ${key}`,
 			);
+			// Don't run the cross-mismatch check on a malformed key — the
+			// shape error above already tells the customer what's wrong.
+			return;
 		}
+		try {
+			assertKeyMatchesEmbedEnvironment(this._sdkEnvironment, key);
+		} catch (err) {
+			// Surface as a console error (matches existing behavior for
+			// missing-key / shape errors) so the customer sees an
+			// actionable message in DevTools. Plan 4E may upgrade this to
+			// a `flock-donation-failed` CustomEvent for runtime telemetry;
+			// for now we keep parity with the other validation branches.
+			console.error(err instanceof Error ? err.message : String(err));
+		}
+	}
+
+	/**
+	 * Resolved CDN-load environment for this bundle. Available after the
+	 * element has mounted (and re-evaluated whenever the
+	 * `publishable-key` attribute changes).
+	 */
+	get sdkEnvironment(): EmbedEnvironment {
+		return this._sdkEnvironment;
 	}
 
 	/** Inject the resolved theme tokens as inline CSS custom properties. */

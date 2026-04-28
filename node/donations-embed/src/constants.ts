@@ -17,7 +17,7 @@
  * + the postMessage origin check below (CARD_TOKENIZATION_TRUSTED_ORIGIN).
  */
 
-export const EMBED_VERSION = "1.0.0";
+export const EMBED_VERSION = "1.1.0";
 
 /** Card tokenization script URL — vendor iframe loader. */
 export const CARD_TOKENIZATION_SCRIPT_URL =

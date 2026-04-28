@@ -1,6 +1,6 @@
 {
 	"name": "@1st-flock/donations-embed-react",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"description": "React wrapper around the <flock-donate> web component for 1st Flock donation embeds.",
 	"type": "module",
 	"main": "./dist/index.js",

@@ -105,3 +105,13 @@ export {
 	DEFAULT_API_BASE_URL,
 	EMBED_VERSION,
 } from "./constants.js";
+export {
+	type EmbedEnvironment,
+	LIVE_CDN_HOST_PREFIX,
+	SANDBOX_CDN_HOST_PREFIX,
+	LIVE_CDN_SCRIPT_URL,
+	SANDBOX_CDN_SCRIPT_URL,
+	assertKeyMatchesEmbedEnvironment,
+	classifyScriptUrl,
+	detectEmbedEnvironment,
+} from "./sdk-environment.js";
