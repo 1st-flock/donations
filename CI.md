@@ -21,35 +21,68 @@ released here. There is **no** mirror, no upstream internal monorepo,
 no cross-project CI plumbing. The pipeline runs real tests and pushes
 real artifacts to npm / PyPI / `proxy.golang.org`.
 
+## Single-pipeline-per-release model
+
+**ONE tag** (`vX.Y.Z`) → **ONE pipeline** → **ALL 5 packages publish**
+in parallel.
+
+Every release moves all 5 SDKs in lockstep at the same version. The
+manifests for `@1st-flock/donations-embed`, `@1st-flock/donations-embed-react`,
+`@1st-flock/donations-embed-node`, and `onefirstflock-donations-embed`
+all carry the same `version` field; the Go SDK's "version" IS the tag.
+The `tag-version-match` security gate enforces this on every tag push.
+
 ## Pipeline overview
 
 ```
-stages: test → security → publish
+stages: test → security → publish → postpublish
 ```
+
+```
+                    test                  security                publish              postpublish
+            ┌───────────────────┐  ┌──────────────────────┐  ┌──────────────┐  ┌─────────────────┐
+v1.0.0 ──→  │ test:node         │→ │ security:node:embed  │→ │ publish:embed│  │                 │
+            │ test:python       │→ │ security:node:react  │→ │ publish:react│* │                 │
+            │ test:go           │→ │ security:node:node   │→ │ publish:node │  │                 │
+            │ smoke:e2e:struct  │→ │ security:python      │→ │ publish:py   │  │                 │
+            │ smoke:e2e:full(M) │  │ security:go          │→ │ publish:go   │→ │ publish:go-tag  │
+            └───────────────────┘  └──────────────────────┘  └──────────────┘  └─────────────────┘
+                                                              * react also needs
+                                                                publish:embed (peer-dep)
+```
+
+Job count: 16 total (4 in `test`, 5 in `security`, 5 in `publish`, 1
+in `postpublish`, plus the manual `smoke:e2e:full`). On a release tag,
+~14 of those run automatically (the manual `smoke:e2e:full` only fires
+when an operator triggers it).
 
 | Trigger | Stages that fire |
 |---|---|
-| Merge request | `test` (only the languages whose subtree changed) |
-| Push to `main` | `test` (only the languages whose subtree changed) |
-| Release tag (e.g. `node/donations-embed/v1.0.0`) | ALL `test` jobs + that package's `security` job + that package's `publish` job |
+| Merge request | `test` (only the languages whose subtree changed; smoke if `smoke/` changed) |
+| Push to `main` | `test` (only the languages whose subtree changed; smoke if `smoke/` changed) |
+| Release tag (`vX.Y.Z`) | ALL `test` jobs + ALL `security` jobs + ALL `publish` jobs + `publish:go-tag` |
 
 ### Stage: `test`
 
-One job per language. Each is gated by `changes:` so a Python-only edit
-does not run Go tests on every commit. On a release tag, ALL three
-fire as defense in depth before any publish lands.
+One job per language, plus the structural smoke. Each language job is
+gated by `changes:` so a Python-only edit does not run Go tests on
+every commit. On a release tag, ALL fire as defense in depth before
+any publish lands.
 
 | Job | Image | What it runs |
 |---|---|---|
 | `test:node` | `node:25-alpine` | `pnpm install` + `pnpm -r typecheck` + `pnpm -r lint` + `pnpm -r build` + `pnpm -r test` |
 | `test:python` | `python:3.13-alpine` | `uv venv` + `uv pip install -e .[dev]` + `ruff check` + `pytest -v` |
 | `test:go` | `golang:1.22-alpine` | `go mod download` + `go vet` + `gofmt -l` + `go build` + `go test ./... -race -count=1 -v` |
+| `smoke:e2e:structural` | `playwright:v1.49.0-noble` | `tsc --noEmit` + `playwright test --list` + `bash -n` of seed/teardown scripts |
+| `smoke:e2e:full` | `playwright:v1.49.0-noble` | manual / scheduled — drives the full runbook against staging |
 
 ### Stage: `security`
 
-Stringent gate suite per package. Tag-pushes only. The harness
-(`ci/security-gates.sh`) auto-detects package type and applies the
-appropriate gates:
+Stringent gate suite — five parallel jobs, one per package. Tag-pushes
+only. Each job `needs:` its language's `test` job to be green. The
+harness (`ci/security-gates.sh`) auto-detects package type and applies
+the appropriate gates:
 
 | Gate | Node | Python | Go |
 |---|:--:|:--:|:--:|
@@ -62,41 +95,77 @@ appropriate gates:
 | `sri-verify` (subresource-integrity manifest) | embed only | — | — |
 | `sbom-verify` (CycloneDX 1.5+ generation + integrity) | embed only | — | — |
 | `tarball-audit` (verify nothing extraneous shipped) | yes | yes | — |
-| `tag-version-match` (tag version == manifest version) | yes | yes | yes (path) |
+| `tag-version-match` (tag version == manifest version) | yes | yes | yes (no-op) |
 
-The `tag-version-match` gate is configured per job with
-`TAG_VERSION_MATCH_PREFIX` and `TAG_VERSION_MATCH_SEPARATOR` so it
-accepts the public-mirror tag format (`node/donations-embed/v1.0.0`)
-rather than the legacy `donations-embed-v1.0.0` format.
+The `tag-version-match` gate now strips the leading `v` from
+`${CI_COMMIT_TAG}` and exact-matches against the package's manifest
+version. For Go (no manifest version) it validates only the tag shape
+and the module path. The legacy `TAG_VERSION_MATCH_PREFIX` /
+`TAG_VERSION_MATCH_SEPARATOR` env vars are no longer needed.
 
 ### Stage: `publish`
 
-One job per package, fired by its release tag. Each `needs:` its
-language's `test` job + its package's `security` job to be green.
+Five parallel publish jobs. Each `needs:` its package's `security`
+gate AND `smoke:e2e:structural` to be green. Plus one explicit
+ordering edge: the React wrapper waits for the donations-embed publish
+to land first (peer-dep race avoidance — see below).
 
-| Job | Tag pattern | Publishes to |
+| Job | `needs:` | Publishes to |
 |---|---|---|
-| `publish:node:donations-embed` | `node/donations-embed/v*` | npm `@1st-flock/donations-embed` |
-| `publish:node:donations-embed-react` | `node/donations-embed-react/v*` | npm `@1st-flock/donations-embed-react` |
-| `publish:node:donations-embed-node` | `node/donations-embed-node/v*` | npm `@1st-flock/donations-embed-node` |
-| `publish:python:donations-embed` | `python/donations-embed/v*` | PyPI `onefirstflock-donations-embed` |
-| `publish:go:donations-embed` | `go/donations-embed/v*` | (no publish — `proxy.golang.org` resolves directly off the git tag; the job re-runs vet/build/test as a final smoke and prints the consumer install command) |
+| `publish:node:donations-embed` | `security:node:donations-embed`, `smoke:e2e:structural` | npm `@1st-flock/donations-embed` |
+| `publish:node:donations-embed-react` | `security:node:donations-embed-react`, `smoke:e2e:structural`, **`publish:node:donations-embed`** | npm `@1st-flock/donations-embed-react` |
+| `publish:node:donations-embed-node` | `security:node:donations-embed-node`, `smoke:e2e:structural` | npm `@1st-flock/donations-embed-node` |
+| `publish:python:donations-embed` | `security:python:donations-embed`, `smoke:e2e:structural` | PyPI `onefirstflock-donations-embed` |
+| `publish:go:donations-embed` | `security:go:donations-embed`, `smoke:e2e:structural` | (verify only — no token; the actual publish is the subpath tag in postpublish) |
+
+**Why React needs to wait for the embed publish**:
+`@1st-flock/donations-embed-react` declares
+`peerDependencies: { "@1st-flock/donations-embed": "^1.0.0" }`. If the
+React wrapper lands on npm before the embed in the ~10-second
+publish-propagation window, customers `npm install`ing the wrapper hit
+an unsatisfied peer dep. The explicit `needs:` ordering removes the
+race entirely. `publish:node:donations-embed-node` is independent (no
+peer dep on the embed); `publish:python` and `publish:go` are fully
+independent.
+
+### Stage: `postpublish`
+
+One job: `publish:go-tag`. Pushes the Go-format subpath tag
+(`go/donations-embed/vX.Y.Z`) at the same SHA as the release tag.
+
+**Why this exists**: Go's nested-module convention requires that the
+tag for `gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0` be
+`go/donations-embed/v1.0.0` (the module subpath followed by the
+version). Without this auto-pushed tag, `proxy.golang.org` cannot
+resolve the Go SDK at the new version.
+
+**Authentication**: uses `CI_JOB_TOKEN`, which is auto-provisioned per
+job and permitted to push tags within the same project. No operator
+setup needed.
+
+**Recursion guard** (two layers, belt-and-suspenders):
+
+1. The `git push -o ci.skip ...` flag explicitly tells GitLab not to
+   fire a sub-pipeline for the new tag.
+2. The `rules:` clause on `publish:go-tag` only matches the bare
+   release tag (`^v\d+\.\d+\.\d+(-...)?$`). The auto-pushed
+   `go/donations-embed/vX.Y.Z` tag does NOT match this regex, so even
+   if `ci.skip` is ever stripped (e.g. by a future GitLab change),
+   this job cannot recurse.
+
+The job is also idempotent — if the subpath tag already exists at the
+right SHA (e.g. on a manual job re-run after a transient failure), it
+logs and exits 0 without re-pushing.
 
 ## Tag formats
 
-| Subtree | Tag pattern | Example |
-|---|---|---|
-| `node/donations-embed/` | `^node/donations-embed/v\d+\.\d+\.\d+$` | `node/donations-embed/v1.2.3` |
-| `node/donations-embed-react/` | `^node/donations-embed-react/v\d+\.\d+\.\d+$` | `node/donations-embed-react/v1.0.4` |
-| `node/donations-embed-node/` | `^node/donations-embed-node/v\d+\.\d+\.\d+$` | `node/donations-embed-node/v0.9.1` |
-| `python/donations-embed/` | `^python/donations-embed/v\d+\.\d+\.\d+$` | `python/donations-embed/v1.0.0` |
-| `go/donations-embed/` | `^go/donations-embed/v\d+\.\d+\.\d+$` | `go/donations-embed/v1.0.0` |
+| Tag | Pattern | Example | Created by |
+|---|---|---|---|
+| Release tag | `^v\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$` | `v1.0.0`, `v1.2.3-rc.1`, `v2.0.0-alpha.5` | Operator (manual `git tag` + `git push`) |
+| Go subpath tag | `^go/donations-embed/v\d+\.\d+\.\d+(-...)?$` | `go/donations-embed/v1.0.0` | `publish:go-tag` job (auto, with `ci.skip`) |
 
-The Go format (`go/donations-embed/vX.Y.Z`) is **required** by Go's
-nested-module convention — the prefix matches the module's subpath
-inside the repo so `proxy.golang.org` can resolve
-`gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0` to the
-correct tag.
+Pre-release suffixes (`-alpha.1`, `-rc.2`, `-beta.0+build.5`, etc.)
+are allowed on the release tag — useful for testing.
 
 ## Customer install paths
 
@@ -157,28 +226,43 @@ The operator must set these once in the project's CI/CD settings
 | Variable | Source | Used by |
 |---|---|---|
 | `NPM_TOKEN` | npmjs.com → automation token, scope `@1st-flock`, role `Publish` | `publish:node:donations-embed`, `publish:node:donations-embed-react`, `publish:node:donations-embed-node` |
-| `PYPI_TOKEN` | pypi.org → API token, scope `onefirstflock-donations-embed` | `publish:python:donations-embed` |
+| `PYPI_TOKEN` | pypi.org → API token. Must be **account-scoped** for the very first publish (PyPI scoped tokens require the project to already exist on the index); after the first publish, can be narrowed to `onefirstflock-donations-embed` scope. | `publish:python:donations-embed` |
 
-The Go publish path requires no token (it just verifies the tag and
-prints the install command; `proxy.golang.org` does the rest).
+The Go publish path requires no token. `publish:go-tag` uses
+`CI_JOB_TOKEN`, which is auto-provisioned per job; no operator setup
+needed.
 
 ## Cutting a release
 
 1. Open an MR with the change.
-2. Bump the relevant package's version in its manifest:
-   - Node → `node/<pkg>/package.json` `version` field
+2. Bump the version in **every** manifest in lockstep:
+   - Node → `node/donations-embed/package.json` `version` field
+   - Node → `node/donations-embed-react/package.json` `version` field
+   - Node → `node/donations-embed-node/package.json` `version` field
    - Python → `python/donations-embed/pyproject.toml` `[project] version`
-   - Go → no manifest version (the tag IS the version)
+   - Go → no manifest bump needed (tag IS the version)
 3. Merge to `main` once the test pipeline is green.
 4. Tag the release on `main`:
 
    ```bash
-   git tag node/donations-embed/v1.0.1
-   git push origin node/donations-embed/v1.0.1
+   git tag v1.0.1
+   git push origin v1.0.1
    ```
 
-5. The tag pipeline runs all test jobs + the package's security gates
-   + its publish job. Watch it through to green.
+5. The single tag pipeline runs: ALL test jobs + ALL security gates +
+   ALL publish jobs + the `publish:go-tag` postpublish. Watch it
+   through to green.
+
+6. Verify customer install paths post-publish:
+
+   ```bash
+   npm view @1st-flock/donations-embed version          # should be 1.0.1
+   npm view @1st-flock/donations-embed-react version    # should be 1.0.1
+   npm view @1st-flock/donations-embed-node version     # should be 1.0.1
+   pip index versions onefirstflock-donations-embed     # should list 1.0.1
+   GOPROXY=https://proxy.golang.org go list -m -versions \
+       gitlab.com/1st-flock/donations/go/donations-embed
+   ```
 
 ## Reporting issues
 
