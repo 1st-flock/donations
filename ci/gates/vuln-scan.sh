@@ -32,14 +32,18 @@ echo "vuln-scan: package=${PACKAGE_DIR} type=${PACKAGE_TYPE}"
 
 case "${PACKAGE_TYPE}" in
   node)
-    cd "${REPO_ROOT}"
-    PKG_NAME="$(node -p "require('${PKG_PATH}/package.json').name")"
     if command -v pnpm >/dev/null 2>&1; then
       # pnpm audit --prod scans only production deps. The exit code is
       # non-zero when any advisory at the requested level is found.
-      # `--filter` scopes to the package we're publishing.
-      echo "vuln-scan: running pnpm audit --filter ${PKG_NAME} --audit-level=high --prod"
-      pnpm --filter "${PKG_NAME}" audit --audit-level=high --prod
+      #
+      # NOTE: `pnpm <-w cmd>` audit doesn't support `--filter` in pnpm v9
+      # (the audit command isn't workspace-aware in that way). Cd into
+      # the package and run audit directly — pnpm picks up the
+      # workspace lockfile transparently and scopes to the resolved
+      # dep tree of the current package.
+      cd "${PKG_PATH}"
+      echo "vuln-scan: running pnpm audit --audit-level=high --prod (cwd=${PKG_PATH})"
+      pnpm audit --audit-level=high --prod
     elif command -v npm >/dev/null 2>&1; then
       cd "${PKG_PATH}"
       echo "vuln-scan: running npm audit --omit=dev --audit-level=high"
@@ -57,9 +61,14 @@ case "${PACKAGE_TYPE}" in
     fi
     # Install pip-audit into the project's venv. The --strict flag treats
     # any vulnerability as a non-zero exit — exactly what we want.
+    #
+    # --skip-editable skips packages installed in editable mode (i.e., our
+    # own `onefirstflock-donations-embed` installed via `uv pip install -e .`)
+    # — pip-audit otherwise tries to look it up on PyPI and fails because
+    # the package we're ABOUT to publish isn't there yet.
     uv pip install --quiet pip-audit
-    echo "vuln-scan: running uv run pip-audit --strict"
-    uv run pip-audit --strict
+    echo "vuln-scan: running uv run pip-audit --strict --skip-editable"
+    uv run pip-audit --strict --skip-editable
     ;;
   go)
     cd "${PKG_PATH}"
