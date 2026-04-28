@@ -278,7 +278,7 @@ except (WebhookSignatureError, WebhookTimestampError, WebhookFormatError):
 ```go
 import (
     "errors"
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 // rawBody must be the bytes received over the wire.

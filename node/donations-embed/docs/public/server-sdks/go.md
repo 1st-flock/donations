@@ -21,7 +21,7 @@ The Go SDK is a typed, zero-dependency client for the Donations Embed Customer S
 ## Install
 
 ```bash
-go get gitlab.com/1st-flock/libraries/go/donations-embed@v1.0.0
+go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0
 ```
 
 Requires Go 1.22 or newer. No third-party dependencies.
@@ -35,7 +35,7 @@ import (
     "log"
     "os"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {
@@ -211,7 +211,7 @@ import (
     "net/http"
     "os"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {
@@ -266,7 +266,7 @@ import (
     "net/http"
 
     "github.com/go-chi/chi/v5"
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func MountWebhooks(r chi.Router, secret string) {
@@ -320,7 +320,7 @@ import (
     "log"
     "time"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 amt := int64(1000)

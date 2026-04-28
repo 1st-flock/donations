@@ -203,7 +203,7 @@ pip install onefirstflock-donations-embed
 :::
 :::tab[Go]
 ```bash
-go get gitlab.com/1st-flock/libraries/go/donations-embed@v1.0.0
+go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0
 ```
 :::
 :::
@@ -244,7 +244,7 @@ import (
     "log"
     "os"
 
-    donationsembed "gitlab.com/1st-flock/libraries/go/donations-embed"
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
 )
 
 func main() {

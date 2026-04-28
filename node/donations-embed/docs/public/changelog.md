@@ -69,7 +69,7 @@ Initial general-availability release.
 - Typed exception hierarchy mirroring the Node SDK.
 - Three runnable examples under `examples/`: FastAPI webhook endpoint, refund CLI, recurring schedule streamer.
 
-##### Go (`gitlab.com/1st-flock/libraries/go/donations-embed` v1.0.0)
+##### Go (`gitlab.com/1st-flock/donations/go/donations-embed` v1.0.0)
 
 - Standard library only. **Zero third-party dependencies.**
 - Requires Go 1.22 or newer.
