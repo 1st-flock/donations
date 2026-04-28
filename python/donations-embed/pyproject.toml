@@ -50,6 +50,23 @@ Issues = "https://gitlab.com/1st-flock/donations/-/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/donations_embed"]
+# Exclude co-located test files from the published wheel — they live next
+# to the modules they test (per repo convention) but customers don't need
+# them. The tarball-audit gate flags any *_test.py / test_*.py files
+# shipped in the wheel as a release blocker.
+exclude = [
+    "**/*_test.py",
+    "**/test_*.py",
+    "**/conftest.py",
+]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "**/*_test.py",
+    "**/test_*.py",
+    "**/conftest.py",
+    "tests/",
+]
 
 [tool.mypy]
 python_version = "3.11"
