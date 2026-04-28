@@ -24,6 +24,42 @@ This guide takes you from "no integration" to "donor flow live in sandbox" in fi
 
 That is the entire prerequisite list. There is no separate dashboard, no credit-card vault to set up, no PCI form to file before you start. Card data is tokenised inside an isolated iframe before it ever reaches your code, so this integration is in PCI SAQ A scope from the moment you paste in the snippet.
 
+## Sandbox testing {#sandbox-testing}
+
+Every integration page in this guide refers back to this section for the canonical test inputs. Use these inputs against any `pk_test_…` key — no real money moves and the donation appears in the Hub with a **TEST** badge.
+
+### Card payments
+
+| Field | Value |
+| --- | --- |
+| Card number | `4111 1111 1111 1111` |
+| Expiry | Any future date (examples use `10/29`) |
+| CVV | Any 3 digits (examples use `123`) |
+| ZIP | Any valid postal code (no AVS validation in sandbox) |
+
+This single test card always succeeds in sandbox. To exercise the failure path, use card number `4000 0000 0000 0002` (universal "card declined" tester) — the donor flow surfaces a `card_declined` `flock-donation-failed` event and your server-side donation row records `status: "failed"`.
+
+### ACH bank-link payments
+
+ACH in sandbox is **gateway-restricted**: the underlying gateway sandbox accepts only its own internal allowlist of test routing/account numbers, which the public bank-link sandbox does not vend. If you need to verify your ACH integration end-to-end against a real test bank pair, ask your account manager for the **1st Flock sandbox test bank credentials** — they cannot be self-served from the public sandbox today.
+
+The good news: sandbox ACH still exercises every line of YOUR integration code (session create, bank-link token vend, public-token exchange, /v1/embed/sessions/:id/confirm). The only failure is on the gateway hop — a clear `ach_account_not_in_test_whitelist` `donation.failed` payload — so you can confirm your handler correctly routes a failed ACH event without ever moving a real dollar.
+
+### Test mode vs live mode {#test-mode-vs-live-mode}
+
+> **Note:** The same code works in test mode and live mode — only the key changes.
+
+| Aspect | Test mode (`pk_test_*` / `sk_test_*`) | Live mode (`pk_live_*` / `sk_live_*`) |
+| --- | --- | --- |
+| Money movement | None — every charge is simulated. | Real cards, real ACH, real money. |
+| Test card numbers (`4111 …`, `4000 0000 0000 0002`) | Work as documented. | Rejected — production gateways do not accept test cards. |
+| Webhook delivery | Fires normally so you can exercise your handler end-to-end. | Fires normally; donor-facing receipts also send. |
+| Hub display | TEST badge on every row; never appears in the production ledger. | Production ledger row, donor receipt issued. |
+| Merchant approval required | No — you can use test mode the moment you create a 1st Flock account. | Yes — your organisation must complete merchant onboarding before live keys are issued. |
+| Routing | Sandbox cluster (`https://api.sandbox.1stflock.com`). | Production cluster (`https://api.1stflock.com`). |
+
+The key prefix is the only switch. There is no flag, no environment variable, no configuration file that toggles between sandbox and live — the SDK and embed look at the prefix on every call and route accordingly. Mixing keys is rejected at the API edge: a sandbox publishable key paired with a production secret key returns a `401`.
+
 ## Step 1: Generate a sandbox key pair
 
 In the 1st Flock account portal:
@@ -143,15 +179,7 @@ Open the page in a browser. You should see the donation flow rendered inline (or
 3. **Fund** — your default fund is pre-selected.
 4. **Cover fees** — toggle as you wish.
 5. **Donor info** — any name and email work in sandbox.
-6. **Payment** — use these sandbox card details:
-
-| Field | Value |
-| --- | --- |
-| Card number | `4111 1111 1111 1111` |
-| Expiry | Any future date (for example `12 / 30`) |
-| CVV | Any 3 digits |
-| ZIP | Any valid postal code |
-
+6. **Payment** — use the canonical sandbox card from the [Sandbox testing](#sandbox-testing) section above (`4111 1111 1111 1111`, exp `10/29`, CVV `123`).
 7. **Confirm** — click **Donate**.
 
 You should see a success screen with a confirmation ID like `don_8a1b9c4d`. The donation appears in the **Donations** tab of your 1st Flock hub within a few seconds, marked with a **TEST** badge so it is unmistakable that no real money moved.
@@ -239,12 +267,7 @@ The full server SDK reference — including refunds, recurring schedules, error 
 
 ## Sandbox vs Live
 
-The Donations Embed runs against two completely isolated clusters:
-
-- **Sandbox** — `pk_test_…` / `sk_test_…`. No real money moves. Card payments are simulated; ACH transfers are simulated. Webhook deliveries fire normally so you can exercise your handler end-to-end. Donations show up in the Hub with a **TEST** badge and never appear in the production ledger.
-- **Live** — `pk_live_…` / `sk_live_…`. Real cards, real ACH, real money. Donations appear in your production ledger and trigger receipts to donors.
-
-The key prefix is the only switch. There is no flag, no environment variable, no configuration file that toggles between sandbox and live — the SDK and embed look at the prefix on every call and route accordingly. Mixing keys is rejected at the API edge: a sandbox publishable key paired with a production secret key returns a `401`.
+The full sandbox / live comparison is documented in [Sandbox testing → Test mode vs live mode](#test-mode-vs-live-mode) earlier on this page.
 
 For a complete end-to-end test of your live integration before you go public, generate a live key pair, swap the keys in your code, and run a real $1 donation against your own card. Refund yourself when you are done. The total round-trip cost is a few cents in processor fees.
 

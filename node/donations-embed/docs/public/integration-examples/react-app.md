@@ -79,12 +79,7 @@ const PUBLISHABLE_KEY = process.env.REACT_APP_FLOCK_PUBLISHABLE_KEY!;
 3. Walk through the donor flow.
 4. At the payment step, use these sandbox card details:
 
-| Field | Value |
-| --- | --- |
-| Card number | `4111 1111 1111 1111` |
-| Expiry | Any future date (e.g. `12 / 30`) |
-| CVV | Any 3 digits |
-| ZIP | Any valid postal code |
+See [Getting Started → Sandbox testing](../getting-started#sandbox-testing) for the canonical sandbox card details (`4111 1111 1111 1111`, exp `10/29`, CVV `123`).
 
 5. Submit. You should see a confirmation screen with an ID like `don_8a1b9c4d`.
 6. Open the Hub's **Donations** tab — your test donation appears within a few seconds, marked with a **TEST** badge.
