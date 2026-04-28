@@ -38,6 +38,15 @@
 // strings; timestamps inside webhook envelopes are integer Unix epoch
 // seconds.
 //
+// # Environment detection
+//
+// The constructor parses the secret-key prefix and exposes the
+// resolved environment via (*Client).Environment(): "live" for
+// sk_live_… keys and "test" for sk_test_… keys. The same API host
+// (api.1stflock.com) is used in both environments — the platform
+// routes between production and sandbox processors based on the
+// supplied secret key.
+//
 // # Thread safety
 //
 // A *Client is safe for concurrent use by multiple goroutines once

@@ -28,17 +28,35 @@ const DefaultRetries = 3
 // WithHTTPClient.
 const DefaultTimeout = 30 * time.Second
 
+// Environment is one of "live" or "test", surfaced to callers so they
+// can branch on the credential's mode without re-parsing the secret key
+// themselves.
+type Environment string
+
+const (
+	// EnvironmentLive indicates the client was constructed with a
+	// production secret key (sk_live_…). All API traffic, NMI charges,
+	// Plaid transfers, and webhook deliveries on this client target
+	// production.
+	EnvironmentLive Environment = "live"
+	// EnvironmentTest indicates the client was constructed with a
+	// sandbox secret key (sk_test_…). All API traffic, processor
+	// activity, and webhook deliveries target the sandbox environment.
+	EnvironmentTest Environment = "test"
+)
+
 // Client is the entry point for every API call.
 //
 // Construct with New(apiKey, opts...). The same Client is safe for
 // concurrent use across goroutines once constructed; mutating its
 // fields after construction is not supported.
 type Client struct {
-	apiKey    string
-	baseURL   string
-	httpc     *http.Client
-	userAgent string
-	logger    io.Writer
+	apiKey      string
+	baseURL     string
+	environment Environment
+	httpc       *http.Client
+	userAgent   string
+	logger      io.Writer
 }
 
 // Option configures a Client at construction time. Apply with New().
@@ -97,9 +115,15 @@ func WithLogger(w io.Writer) Option {
 //
 // The default Client uses DefaultBaseURL, DefaultRetries retries, and
 // DefaultTimeout. Override any of these with the matching With… option.
+//
+// The constructor parses the key prefix to surface (*Client).Environment().
+// All server-side traffic targets the single API host
+// (DefaultBaseURL); the platform routes between live and sandbox
+// processors based on the supplied secret key.
 func New(apiKey string, opts ...Option) (*Client, error) {
-	if !strings.HasPrefix(apiKey, "sk_live_") && !strings.HasPrefix(apiKey, "sk_test_") {
-		return nil, errors.New("donationsembed: apiKey must start with sk_live_ or sk_test_")
+	env, err := environmentFromSecretKey(apiKey)
+	if err != nil {
+		return nil, err
 	}
 
 	cfg := clientConfig{
@@ -121,12 +145,35 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 	}
 
 	return &Client{
-		apiKey:    apiKey,
-		baseURL:   cfg.baseURL,
-		httpc:     httpc,
-		userAgent: fmt.Sprintf("1stflock-donations-embed/%s go/%s", Version, runtime.Version()),
-		logger:    cfg.logger,
+		apiKey:      apiKey,
+		baseURL:     cfg.baseURL,
+		environment: env,
+		httpc:       httpc,
+		userAgent:   fmt.Sprintf("1stflock-donations-embed/%s go/%s", Version, runtime.Version()),
+		logger:      cfg.logger,
 	}, nil
+}
+
+// Environment returns the resolved environment ("live" or "test")
+// derived from the secret key prefix at construction time. Callers can
+// use this to branch on credential mode (e.g. for logging or feature
+// gating) without re-parsing the key themselves.
+func (c *Client) Environment() Environment {
+	return c.environment
+}
+
+// environmentFromSecretKey parses the secret-key prefix and returns the
+// matching Environment. Unprefixed keys, publishable keys (pk_…), and
+// empty strings are rejected with a clear error.
+func environmentFromSecretKey(apiKey string) (Environment, error) {
+	switch {
+	case strings.HasPrefix(apiKey, "sk_live_"):
+		return EnvironmentLive, nil
+	case strings.HasPrefix(apiKey, "sk_test_"):
+		return EnvironmentTest, nil
+	default:
+		return "", errors.New("donationsembed: apiKey must start with sk_live_ or sk_test_")
+	}
 }
 
 // CallOption tunes a single API call. Pass via the variadic argument on
