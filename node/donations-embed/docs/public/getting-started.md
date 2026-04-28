@@ -116,7 +116,7 @@ export function GivePage() {
 }
 ```
 
-Importing `FlockDonate` automatically registers the underlying web component, so there is no separate setup step. The component accepts the same seventeen props the web component does, plus React event handlers (`onComplete`, `onFailed`, etc.) wired to the underlying `CustomEvent` stream.
+Importing `FlockDonate` automatically registers the underlying web component, so there is no separate setup step. The component accepts sixteen of the eighteen web-component attributes as React props (the v1.0.0 wrapper omits `trust-footer` — see [Browser Embed → trust-footer](./browser-embed#trust-footer) for the `ref` workaround), plus React event handlers (`onComplete`, `onFailed`, etc.) wired to the underlying `CustomEvent` stream.
 :::
 
 :::tab[Next.js]
