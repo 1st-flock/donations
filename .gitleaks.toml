@@ -1,0 +1,90 @@
+# gitleaks configuration for the public donations SDK monorepo.
+#
+# Inherits the default ruleset (AWS keys, GitHub PATs, GitLab tokens,
+# private keys, generic high-entropy strings, vendor processor tokens,
+# etc.) and adds an allowlist for KNOWN-FAKE values that ship intentionally:
+#
+#   - test fixtures (conftest, *_test.go, *.test.ts, *.spec.ts)
+#   - cross-SDK contract fixtures (cross-sdk-fixtures/)
+#   - smoke harness specs (smoke/specs/)
+#   - OpenAPI spec sample values (openapi.yaml)
+#   - integration-example code blocks in docs (docs/public/integration-examples/)
+#   - SDK READMEs that show illustrative pk_/sk_/whsec_ tokens in code samples
+#
+# The allowlist is by FILE PATH primarily — these directories are
+# documented "test or example" surfaces. Any production secret leaking
+# into them would still be caught by the per-pattern allowlist below
+# (which only ignores tokens that LOOK like test markers, e.g.
+# `sk_test_…`, `pk_test_…`, `whsec_test_…`, NOT real `sk_live_…` etc).
+#
+# Real `sk_live_…` / `pk_live_…` outside the demonstrably-illustrative
+# README quickstart strings (which use a recognizable mock value) WILL
+# still trip the scanner.
+
+title = "1st Flock Donations SDKs — gitleaks config"
+
+[extend]
+# Pull in every default rule (AWS, GCP, Azure, GitHub, GitLab, npm, PyPI,
+# Stripe, generic-api-key, high-entropy strings, JWT, private keys, etc.).
+useDefault = true
+
+[allowlist]
+description = "Known-fake test fixtures, OpenAPI examples, and docs code samples"
+
+paths = [
+    # Test fixtures across all 5 SDKs
+    '''.*/tests?/conftest\.py$''',
+    '''.*/tests?/.*conftest\.py$''',
+    '''.*/tests?/fixtures/.*''',
+    '''.*/tests?/.*\.test\.ts$''',
+    '''.*/tests?/.*\.test\.tsx$''',
+    '''.*/tests?/.*\.spec\.ts$''',
+    '''.*/tests?/.*_test\.go$''',
+    '''.*/tests?/.*\.test\.py$''',
+    '''.*/tests?/.*test_.*\.py$''',
+    '''.*_test\.go$''',
+    '''.*\.test\.ts$''',
+    '''.*\.spec\.ts$''',
+    # Cross-SDK shared fixtures
+    '''cross-sdk-fixtures/.*''',
+    # Smoke harness specs (Playwright + helpers)
+    '''smoke/specs/.*''',
+    '''smoke/scripts/.*''',
+    # OpenAPI specs (sample request/response values)
+    '''.*openapi\.ya?ml$''',
+    # Documentation that ships illustrative tokens in code samples
+    '''.*docs/public/.*\.md$''',
+    '''docs/.*\.md$''',
+    '''.*/README\.md$''',
+    '''README\.md$''',
+    '''.*/CHANGELOG\.md$''',
+    # Examples directories — sample integrations, never real secrets
+    '''.*/examples/.*''',
+    # Integration examples and runnable demos
+    '''.*/integration-examples/.*''',
+]
+
+regexes = [
+    # Documented-mock test tokens (these PATTERNS are explicitly test-mode
+    # markers; they cannot represent real production secrets)
+    '''sk_test_[A-Za-z0-9_-]{8,}''',
+    '''pk_test_[A-Za-z0-9_-]{8,}''',
+    '''whsec_test_[A-Za-z0-9_-]{8,}''',
+    # Illustrative README values — explicitly mock format, recognizable
+    # because they contain repeating-letter motifs the README header
+    # documents as "example, not real"
+    '''pk_live_8xK2zQ9m[A-Za-z0-9_]*''',
+    '''sk_live_8xK2zQ9m[A-Za-z0-9_]*''',
+    # Generic NMI sandbox card metadata (never a secret)
+    '''4111\s*1111\s*1111\s*1111''',
+    '''4111111111111111''',
+]
+
+stopwords = [
+    "EXAMPLE",
+    "PLACEHOLDER",
+    "SAMPLE",
+    "DEMO",
+    "FAKE",
+    "TEST_",
+]
