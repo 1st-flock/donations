@@ -62,13 +62,18 @@ case "${PACKAGE_TYPE}" in
     # Install pip-audit into the project's venv. The --strict flag treats
     # any vulnerability as a non-zero exit — exactly what we want.
     #
-    # --skip-editable skips packages installed in editable mode (i.e., our
-    # own `onefirstflock-donations-embed` installed via `uv pip install -e .`)
-    # — pip-audit otherwise tries to look it up on PyPI and fails because
-    # the package we're ABOUT to publish isn't there yet.
+    # We can't run `pip-audit` against the live env: the package being
+    # published is installed editable (`uv pip install -e .`) and pip-audit
+    # errors on editable distributions even with `--skip-editable`
+    # ('distribution marked as editable'). Instead, freeze the env to a
+    # requirements file with --exclude-editable and audit that.
     uv pip install --quiet pip-audit
-    echo "vuln-scan: running uv run pip-audit --strict --skip-editable"
-    uv run pip-audit --strict --skip-editable
+    REQ_FILE="$(mktemp /tmp/donations-embed.requirements.XXXXXX.txt)"
+    trap 'rm -f "${REQ_FILE}"' EXIT
+    uv pip freeze --exclude-editable > "${REQ_FILE}"
+    echo "vuln-scan: auditing $(wc -l < "${REQ_FILE}" | tr -d ' ') non-editable deps from frozen env"
+    echo "vuln-scan: running uv run pip-audit -r ${REQ_FILE} --strict"
+    uv run pip-audit -r "${REQ_FILE}" --strict
     ;;
   go)
     cd "${PKG_PATH}"
