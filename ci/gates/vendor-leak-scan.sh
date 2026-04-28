@@ -101,7 +101,13 @@ echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]}"
 # heredoc-into-command-substitution, because the helper's body
 # contains apostrophes that confuse bash's outer double-quote parser
 # when the substitution is wrapped in `LEAK_REPORT="$(...)"`.
-SCANNER_PY="$(mktemp -t vendor_leak_scanner.XXXXXX.py)"
+# Use an explicit /tmp template (portable across busybox/BSD/GNU mktemp).
+# busybox mktemp on alpine treats `mktemp -t <ARG>` as "ARG is the
+# directory" rather than the template, which fails with "Invalid argument"
+# when an X-pattern is bundled with -t. The .py extension isn't required
+# (we pass the path explicitly to python3), so dropping it simplifies the
+# template.
+SCANNER_PY="$(mktemp /tmp/vendor_leak_scanner.XXXXXX)"
 trap 'rm -f "${SCANNER_PY}"' EXIT
 cat > "${SCANNER_PY}" <<'PY'
 import re
