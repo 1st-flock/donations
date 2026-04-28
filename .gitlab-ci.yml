@@ -315,7 +315,10 @@ smoke:e2e:full:
   image: public.ecr.aws/docker/library/node:25-alpine
   before_script:
     - apk add --no-cache bash git openssl python3 py3-pip go
-    - go install github.com/gitleaks/gitleaks/v8@latest
+    # Pin gitleaks to v8.18.x — newer versions require Go ≥ 1.24 which our
+    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
+    # series compatible with Go 1.22 and covers the same secret patterns.
+    - go install github.com/gitleaks/gitleaks/v8@v8.18.4
     - export PATH="${PATH}:$(go env GOPATH)/bin"
     - npm install -g pnpm@9
     - pnpm install --frozen-lockfile
@@ -360,7 +363,10 @@ security:python:donations-embed:
     - apk add --no-cache bash git openssl curl go nodejs npm
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    - go install github.com/gitleaks/gitleaks/v8@latest
+    # Pin gitleaks to v8.18.x — newer versions require Go ≥ 1.24 which our
+    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
+    # series compatible with Go 1.22 and covers the same secret patterns.
+    - go install github.com/gitleaks/gitleaks/v8@v8.18.4
     - export PATH="${PATH}:$(go env GOPATH)/bin"
     - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
@@ -376,7 +382,10 @@ security:go:donations-embed:
     TAG_VERSION_MATCH_SEPARATOR: "/v"
   before_script:
     - apk add --no-cache bash git openssl python3 nodejs npm
-    - go install github.com/gitleaks/gitleaks/v8@latest
+    # Pin gitleaks to v8.18.x — newer versions require Go ≥ 1.24 which our
+    # security image (golang:1.22-alpine) doesn't ship. v8.18 is the last
+    # series compatible with Go 1.22 and covers the same secret patterns.
+    - go install github.com/gitleaks/gitleaks/v8@v8.18.4
     - go install golang.org/x/vuln/cmd/govulncheck@latest
     - export PATH="${PATH}:$(go env GOPATH)/bin"
   script:
