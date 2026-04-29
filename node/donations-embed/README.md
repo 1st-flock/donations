@@ -27,10 +27,12 @@ The fastest path to a working donor flow — no build step, no bundler.
   publishable-key="pk_test_8xK2zQ9m2nP4rT5vX7yZ"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 Open the page, walk the donor flow, and pay with sandbox card `4111 1111 1111 1111`, exp `10/29`, CVV `123`. You'll see a success screen with a confirmation ID like `don_8a1b9c4d`. The donation appears in your 1st Flock hub within seconds, marked with a **TEST** badge — no real money moved.
+
+When you go live, swap the script src to `https://payments.1stflock.com/v1/flock-donate.js` and your `pk_test_…` key for a `pk_live_…` key. The SDK enforces the pairing — loading the live host with a `pk_test_…` key (or vice versa) throws on mount.
 
 ### Bundler (TypeScript / framework)
 
