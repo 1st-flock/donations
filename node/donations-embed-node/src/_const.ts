@@ -10,7 +10,7 @@
  * request advertises this in the User-Agent header so the platform can
  * attribute traffic and warn customers running EOL versions.
  */
-export const SDK_VERSION = "1.0.0";
+export const SDK_VERSION = "1.1.0";
 
 /** Default platform API base URL; overridable per-Client. */
 export const DEFAULT_BASE_URL = "https://api.1stflock.com";

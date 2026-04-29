@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from donations_embed._idempotency import idempotency_key
 from donations_embed._version import __version__
-from donations_embed.client import Client
+from donations_embed.client import Client, Environment
 from donations_embed.errors import (
     ApiError,
     AuthError,
@@ -116,6 +116,7 @@ __all__ = [
     "DonationRefundedEventObject",
     "DonationStatus",
     "DonationsEmbedError",
+    "Environment",
     "EventPaymentMethod",
     "ForbiddenError",
     "FundAllocation",

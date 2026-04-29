@@ -39,6 +39,76 @@ func TestNew_AcceptsLiveAndTestKeys(t *testing.T) {
 	}
 }
 
+func TestNew_ResolvesEnvironmentFromKeyPrefix(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		apiKey string
+		want   Environment
+	}{
+		{"sk_live_abc123", EnvironmentLive},
+		{"sk_test_xyz789", EnvironmentTest},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(string(tc.want), func(t *testing.T) {
+			t.Parallel()
+			c, err := New(tc.apiKey)
+			if err != nil {
+				t.Fatalf("New(%q): %v", tc.apiKey, err)
+			}
+			if got := c.Environment(); got != tc.want {
+				t.Fatalf("Environment(): got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNew_RejectsAllNonSecretPrefixes(t *testing.T) {
+	t.Parallel()
+	cases := []string{
+		"",
+		"not-a-key",
+		"pk_live_xxx",
+		"pk_test_xxx",
+		"sk_unknown_xxx",
+		"sk_live", // missing trailing underscore
+		"SK_LIVE_xxx",
+	}
+	for _, k := range cases {
+		k := k
+		t.Run(k, func(t *testing.T) {
+			t.Parallel()
+			if _, err := New(k); err == nil {
+				t.Fatalf("New(%q): expected error", k)
+			}
+		})
+	}
+}
+
+func TestEnvironment_BaseURLUnaffectedByEnvironment(t *testing.T) {
+	// The Go SDK is server-side: live and test keys both target the
+	// single API host (api.1stflock.com). The platform routes between
+	// live and sandbox processors based on the supplied secret key.
+	t.Parallel()
+	live, err := New("sk_live_abc")
+	if err != nil {
+		t.Fatalf("live: %v", err)
+	}
+	test, err := New("sk_test_xyz")
+	if err != nil {
+		t.Fatalf("test: %v", err)
+	}
+	if live.baseURL != DefaultBaseURL {
+		t.Fatalf("live baseURL: got %q want %q", live.baseURL, DefaultBaseURL)
+	}
+	if test.baseURL != DefaultBaseURL {
+		t.Fatalf("test baseURL: got %q want %q", test.baseURL, DefaultBaseURL)
+	}
+	if live.baseURL != test.baseURL {
+		t.Fatalf("live and test SDKs must share the API host")
+	}
+}
+
 func TestNew_DefaultBaseURLAndUserAgent(t *testing.T) {
 	t.Parallel()
 	c, err := New("sk_test_x")

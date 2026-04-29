@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 import httpx
@@ -50,6 +50,10 @@ from donations_embed.models.webhook_test import (
     WebhookTestResponse,
 )
 
+#: Resolved environment for a :class:`Client`. Derived from the secret-key
+#: prefix at construction time and surfaced via :attr:`Client.environment`.
+Environment = Literal["live", "test"]
+
 _DONATION_ADAPTER: TypeAdapter[Donation] = TypeAdapter(Donation)
 _DONATION_LIST_ADAPTER: TypeAdapter[DonationListResponse] = TypeAdapter(DonationListResponse)
 _REFUND_ADAPTER: TypeAdapter[RefundResponse] = TypeAdapter(RefundResponse)
@@ -58,32 +62,55 @@ _RECURRING_CANCEL_ADAPTER: TypeAdapter[RecurringCancelResponse] = TypeAdapter(Re
 _WEBHOOK_TEST_ADAPTER: TypeAdapter[WebhookTestResponse] = TypeAdapter(WebhookTestResponse)
 
 
-def _validate_secret_key_format(api_key: str) -> None:
+def _environment_from_secret_key(api_key: str) -> Environment:
     """Reject pk keys, missing keys, and other obviously-wrong inputs.
 
     The customer SDK requires a secret key (``sk_live_*`` / ``sk_test_*``).
-    We catch the wrong shape here so callers don't see a confusing 401 from
-    the platform — they see a ``ValueError`` at construction time.
+    We catch the wrong shape here so callers don't see a confusing 401
+    from the platform — they see a :class:`ValueError` at construction
+    time. On success, returns the resolved environment derived from the
+    key prefix.
+
+    Args:
+        api_key: The secret key supplied by the caller.
+
+    Returns:
+        ``"live"`` when ``api_key`` starts with ``sk_live_``,
+        ``"test"`` when it starts with ``sk_test_``.
+
+    Raises:
+        ValueError: When ``api_key`` is empty, not a string, or does not
+            start with one of the accepted secret-key prefixes.
     """
     if not isinstance(api_key, str) or not api_key:
         raise ValueError("api_key must be a non-empty string")
-    if not (api_key.startswith("sk_live_") or api_key.startswith("sk_test_")):
-        raise ValueError(
-            "api_key must be a secret key (sk_live_… or sk_test_…); "
-            "publishable keys (pk_…) are browser-only and not accepted server-side"
-        )
+    if api_key.startswith("sk_live_"):
+        return "live"
+    if api_key.startswith("sk_test_"):
+        return "test"
+    raise ValueError(
+        "api_key must be a secret key (sk_live_… or sk_test_…); "
+        "publishable keys (pk_…) are browser-only and not accepted server-side"
+    )
 
 
 class Client:
     """Async client for the 1st Flock Donations Embed API.
 
+    The constructor parses the secret-key prefix and exposes the
+    resolved environment via :attr:`environment`. The same API host
+    (``api.1stflock.com``) is used in both environments — the platform
+    routes between production and sandbox processors based on the
+    supplied secret key.
+
     Args:
         api_key: A secret key issued by the platform (``sk_live_*`` or
             ``sk_test_*``). Publishable keys are rejected at construction
             with a :class:`ValueError`.
-        base_url: API base URL. Defaults to ``https://api.1stflock.com``;
-            point at ``https://api.sandbox.1stflock.com`` to hit the
-            sandbox environment.
+        base_url: API base URL. Defaults to ``https://api.1stflock.com``.
+            Override only when targeting an internal staging host or a
+            test fixture; production and sandbox both live on the
+            default base URL.
         http_client: Optional pre-configured ``httpx.AsyncClient``. When
             supplied, the client is shared (and **not** closed by the
             transport on ``aclose``).
@@ -92,7 +119,13 @@ class Client:
         timeout: Per-request timeout in seconds. Defaults to 30.
         logger: Optional :class:`logging.Logger`. Used at DEBUG for
             transient transport errors that trigger a retry.
+
+    Attributes:
+        environment: Resolved environment (``"live"`` or ``"test"``)
+            derived from the supplied secret key. Read-only.
     """
+
+    environment: Environment
 
     def __init__(
         self,
@@ -104,7 +137,7 @@ class Client:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         logger: logging.Logger | None = None,
     ) -> None:
-        _validate_secret_key_format(api_key)
+        self.environment = _environment_from_secret_key(api_key)
         self._transport = HttpTransport(
             api_key,
             base_url=base_url,

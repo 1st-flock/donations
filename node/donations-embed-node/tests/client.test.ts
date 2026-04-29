@@ -25,12 +25,42 @@ describe("Client — constructor validation", () => {
 		).toThrow(TypeError);
 	});
 
+	it("rejects publishable test keys (pk_test_*) too", () => {
+		expect(() => new Client({ apiKey: "pk_test_xxx" })).toThrow(TypeError);
+	});
+
+	it("rejects unknown sk_* prefixes", () => {
+		expect(() => new Client({ apiKey: "sk_unknown_xxx" })).toThrow(TypeError);
+	});
+
+	it("rejects uppercased prefixes (case-sensitive)", () => {
+		expect(() => new Client({ apiKey: "SK_LIVE_xxx" })).toThrow(TypeError);
+	});
+
 	it("accepts a sk_test_ key", () => {
 		expect(() => new Client({ apiKey: SECRET_KEY })).not.toThrow();
 	});
 
 	it("accepts a sk_live_ key", () => {
 		expect(() => new Client({ apiKey: LIVE_KEY })).not.toThrow();
+	});
+});
+
+describe("Client — environment resolution", () => {
+	it("resolves to 'live' for a sk_live_ key", () => {
+		const client = new Client({ apiKey: LIVE_KEY });
+		expect(client.environment).toBe("live");
+	});
+
+	it("resolves to 'test' for a sk_test_ key", () => {
+		const client = new Client({ apiKey: SECRET_KEY });
+		expect(client.environment).toBe("test");
+	});
+
+	it("two clients with the same key resolve to the same environment", () => {
+		const a = new Client({ apiKey: LIVE_KEY });
+		const b = new Client({ apiKey: LIVE_KEY });
+		expect(a.environment).toBe(b.environment);
 	});
 });
 

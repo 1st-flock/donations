@@ -194,6 +194,98 @@ describe("<flock-donate> — publishable-key validation", () => {
 	});
 });
 
+describe("<flock-donate> — CDN/key cross-mismatch enforcement", () => {
+	let restoreCurrentScript: (() => void) | null = null;
+
+	function stubCurrentScript(src: string): void {
+		const original = Object.getOwnPropertyDescriptor(document, "currentScript");
+		Object.defineProperty(document, "currentScript", {
+			configurable: true,
+			get: () => ({ src }),
+		});
+		restoreCurrentScript = () => {
+			if (original) {
+				Object.defineProperty(document, "currentScript", original);
+			} else {
+				Object.defineProperty(document, "currentScript", {
+					configurable: true,
+					get: () => null,
+				});
+			}
+		};
+	}
+
+	beforeEach(() => {
+		cleanupAll();
+		restoreCurrentScript = null;
+	});
+
+	afterEach(() => {
+		cleanupAll();
+		restoreCurrentScript?.();
+		restoreCurrentScript = null;
+	});
+
+	it("logs a sandbox-routing error when a live SDK gets a pk_test_ key", async () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_test_xxx" });
+		expect(spy).toHaveBeenCalledWith(
+			expect.stringMatching(/Live SDK cannot use test keys/i),
+		);
+		expect(el.sdkEnvironment).toBe("live");
+		spy.mockRestore();
+	});
+
+	it("logs a live-routing error when a sandbox SDK gets a pk_live_ key", async () => {
+		stubCurrentScript("https://sandbox.payments.1stflock.com/v1.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_live_xxx" });
+		expect(spy).toHaveBeenCalledWith(
+			expect.stringMatching(/Sandbox SDK cannot use live keys/i),
+		);
+		expect(el.sdkEnvironment).toBe("sandbox");
+		spy.mockRestore();
+	});
+
+	it("does NOT enforce cross-mismatch when loaded from a non-CDN host", async () => {
+		stubCurrentScript("http://localhost:5173/dist/index.iife.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_live_xxx" });
+		// Localhost dev — env is unknown, key prefix is the source of truth.
+		expect(el.sdkEnvironment).toBe("unknown");
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it("does NOT enforce cross-mismatch when loaded from the legacy embed host", async () => {
+		stubCurrentScript("https://embed.1stflock.com/v1.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_test_xxx" });
+		expect(el.sdkEnvironment).toBe("unknown");
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it("permits matching key + env (live CDN + pk_live_ key)", async () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_live_xyz" });
+		expect(el.sdkEnvironment).toBe("live");
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+
+	it("permits matching key + env (sandbox CDN + pk_test_ key)", async () => {
+		stubCurrentScript("https://sandbox.payments.1stflock.com/v1.js");
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_test_xyz" });
+		expect(el.sdkEnvironment).toBe("sandbox");
+		expect(spy).not.toHaveBeenCalled();
+		spy.mockRestore();
+	});
+});
+
 describe("<flock-donate> — render-mode dispatch", () => {
 	beforeEach(() => cleanupAll());
 	afterEach(() => cleanupAll());

@@ -33,6 +33,20 @@ import type {
 	WebhookTestResponse,
 } from "./models/webhook-test.js";
 
+/**
+ * Resolved environment for a {@link Client}. Derived from the secret-key
+ * prefix at construction time and surfaced via
+ * {@link Client.environment}.
+ *
+ * - `"live"` — constructed with a `sk_live_*` production key. All API
+ *   traffic, NMI charges, Plaid transfers, and webhook deliveries on
+ *   this client target production.
+ * - `"test"` — constructed with a `sk_test_*` sandbox key. All API
+ *   traffic, processor activity, and webhook deliveries target the
+ *   sandbox environment.
+ */
+export type Environment = "live" | "test";
+
 /** Constructor options for {@link Client}. */
 export interface ClientOptions {
 	/** Secret API key (`sk_live_*` or `sk_test_*`). */
@@ -95,31 +109,52 @@ export interface IdempotentCallOptions {
 }
 
 /**
- * Reject `pk_*` keys, missing keys, and other obviously-wrong inputs.
+ * Reject `pk_*` keys, missing keys, and other obviously-wrong inputs,
+ * and resolve the environment from the key prefix.
  *
  * The customer SDK requires a secret key (`sk_live_*` or `sk_test_*`).
  * We catch the wrong shape at construction time so callers don't see a
  * confusing 401 from the platform.
+ *
+ * @returns The resolved {@link Environment} for this key.
+ * @throws {TypeError} If `apiKey` is not a non-empty string starting
+ *   with `sk_live_` or `sk_test_`.
  */
-function validateSecretKeyFormat(apiKey: unknown): asserts apiKey is string {
+function environmentFromSecretKey(apiKey: unknown): Environment {
 	if (typeof apiKey !== "string" || apiKey.length === 0) {
 		throw new TypeError("apiKey must be a non-empty string");
 	}
-	if (!apiKey.startsWith("sk_live_") && !apiKey.startsWith("sk_test_")) {
-		throw new TypeError(
-			"apiKey must be a secret key (sk_live_… or sk_test_…); publishable keys (pk_…) are browser-only and not accepted server-side",
-		);
+	if (apiKey.startsWith("sk_live_")) {
+		return "live";
 	}
+	if (apiKey.startsWith("sk_test_")) {
+		return "test";
+	}
+	throw new TypeError(
+		"apiKey must be a secret key (sk_live_… or sk_test_…); publishable keys (pk_…) are browser-only and not accepted server-side",
+	);
 }
 
 /**
  * `Client` — typed access to the Donations Embed Customer SDK endpoints.
+ *
+ * The constructor parses the secret-key prefix and exposes the resolved
+ * environment via {@link Client.environment}. The same API host
+ * (`api.1stflock.com`) is used in both environments — the platform
+ * routes between production and sandbox processors based on the
+ * supplied secret key.
  */
 export class Client {
+	/**
+	 * Resolved environment (`"live"` or `"test"`) derived from the
+	 * supplied secret key. Read-only; set once in the constructor.
+	 */
+	readonly environment: Environment;
+
 	private readonly transport: HttpTransport;
 
 	constructor(options: ClientOptions) {
-		validateSecretKeyFormat(options.apiKey);
+		this.environment = environmentFromSecretKey(options.apiKey);
 		this.transport = new HttpTransport({
 			apiKey: options.apiKey,
 			baseUrl: options.baseUrl,

@@ -40,7 +40,7 @@ describe("HttpTransport — outbound headers", () => {
 		expect(call?.method).toBe("GET");
 		expect(call?.headers.authorization).toBe(`Bearer ${SECRET_KEY}`);
 		expect(call?.headers["user-agent"]).toMatch(
-			/^@1st-flock\/donations-embed-node\/1\.0\.0 node\//,
+			/^@1st-flock\/donations-embed-node\/1\.1\.0 node\//,
 		);
 		expect(call?.headers.accept).toBe("application/json");
 	});

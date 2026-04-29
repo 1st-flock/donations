@@ -10,7 +10,7 @@
  */
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlockDonate } from "../src/index.js";
 
 afterEach(() => cleanup());
@@ -312,5 +312,134 @@ describe("FlockDonate — ref forwarding", () => {
 		expect((captured as unknown as HTMLElement).tagName.toLowerCase()).toBe(
 			"flock-donate",
 		);
+	});
+});
+
+describe("FlockDonate — CDN/key cross-mismatch enforcement", () => {
+	// The React wrapper is a thin shell over `<flock-donate>`. The
+	// detection + cross-mismatch logic lives in the underlying web
+	// component (donations-embed/sdk-environment.ts), but we lock the
+	// integration here so a future regression in the React surface
+	// (e.g. attribute-mapping refactor) can't silently bypass the
+	// check.
+	//
+	// Note on console.error: the React wrapper appends the
+	// `<flock-donate>` element to the DOM before its ref callback
+	// applies attributes, so a benign "'publishable-key' attribute is
+	// required" error is logged for one tick on every render. The
+	// assertions below filter for the cross-mismatch-specific message
+	// instead of demanding silence.
+	let restoreCurrentScript: (() => void) | null = null;
+
+	function stubCurrentScript(src: string): void {
+		const original = Object.getOwnPropertyDescriptor(document, "currentScript");
+		Object.defineProperty(document, "currentScript", {
+			configurable: true,
+			get: () => ({ src }),
+		});
+		restoreCurrentScript = () => {
+			if (original) {
+				Object.defineProperty(document, "currentScript", original);
+			} else {
+				Object.defineProperty(document, "currentScript", {
+					configurable: true,
+					get: () => null,
+				});
+			}
+		};
+	}
+
+	function loggedMessages(spy: ReturnType<typeof vi.spyOn>): string[] {
+		return spy.mock.calls.map((args) =>
+			args.map((a) => (typeof a === "string" ? a : "")).join(" "),
+		);
+	}
+
+	function expectNoCrossMismatchError(spy: ReturnType<typeof vi.spyOn>): void {
+		const matches = loggedMessages(spy).filter((msg) =>
+			/SDK cannot use (live|test) keys/.test(msg),
+		);
+		expect(matches).toEqual([]);
+	}
+
+	function expectCrossMismatchError(
+		spy: ReturnType<typeof vi.spyOn>,
+		pattern: RegExp,
+	): void {
+		const matches = loggedMessages(spy).filter((msg) => pattern.test(msg));
+		expect(matches.length).toBeGreaterThan(0);
+	}
+
+	beforeEach(() => {
+		restoreCurrentScript = null;
+	});
+
+	afterEach(() => {
+		restoreCurrentScript?.();
+		restoreCurrentScript = null;
+	});
+
+	function findElement(): HTMLElement {
+		const el = document.querySelector("flock-donate");
+		if (!el) throw new Error("flock-donate element not rendered");
+		return el as HTMLElement;
+	}
+
+	it("loads from payments.1stflock.com → environment 'live'", () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		const errSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		render(<FlockDonate publishableKey="pk_live_abc" />);
+		const el = findElement() as HTMLElement & { sdkEnvironment?: string };
+		expect(el.sdkEnvironment).toBe("live");
+		expectNoCrossMismatchError(errSpy);
+		errSpy.mockRestore();
+	});
+
+	it("loads from sandbox.payments.1stflock.com → environment 'sandbox'", () => {
+		stubCurrentScript("https://sandbox.payments.1stflock.com/v1.js");
+		const errSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		render(<FlockDonate publishableKey="pk_test_abc" />);
+		const el = findElement() as HTMLElement & { sdkEnvironment?: string };
+		expect(el.sdkEnvironment).toBe("sandbox");
+		expectNoCrossMismatchError(errSpy);
+		errSpy.mockRestore();
+	});
+
+	it("loads from embed.1stflock.com (legacy) → environment 'unknown'", () => {
+		stubCurrentScript("https://embed.1stflock.com/v1.js");
+		const errSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		render(<FlockDonate publishableKey="pk_live_abc" />);
+		const el = findElement() as HTMLElement & { sdkEnvironment?: string };
+		// Legacy host — no cross-mismatch enforcement; the publishable-key
+		// prefix is the source of truth.
+		expect(el.sdkEnvironment).toBe("unknown");
+		expectNoCrossMismatchError(errSpy);
+		errSpy.mockRestore();
+	});
+
+	it("cross-mismatch (live SDK + pk_test_ key) logs an actionable error", () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		const errSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		render(<FlockDonate publishableKey="pk_test_xxx" />);
+		expectCrossMismatchError(errSpy, /Live SDK cannot use test keys/i);
+		errSpy.mockRestore();
+	});
+
+	it("cross-mismatch (sandbox SDK + pk_live_ key) logs an actionable error", () => {
+		stubCurrentScript("https://sandbox.payments.1stflock.com/v1.js");
+		const errSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		render(<FlockDonate publishableKey="pk_live_xxx" />);
+		expectCrossMismatchError(errSpy, /Sandbox SDK cannot use live keys/i);
+		errSpy.mockRestore();
 	});
 });

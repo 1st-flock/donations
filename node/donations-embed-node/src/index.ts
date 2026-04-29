@@ -35,6 +35,7 @@ export { SDK_VERSION as VERSION } from "./_const.js";
 export { idempotencyKey } from "./_idempotency.js";
 export {
 	type ClientOptions,
+	type Environment,
 	type IdempotentCallOptions,
 	type ListDonationsParams,
 	type ListRecurringParams,

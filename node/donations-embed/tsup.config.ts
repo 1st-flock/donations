@@ -46,9 +46,14 @@ export default defineConfig([
 		// rely on lit's MIT license being short and stable instead.
 	},
 	{
-		// IIFE bundle for the CDN distribution at embed.1stflock.com.
-		// Loading via <script src> auto-registers <flock-donate>.
-		// This is the bundle whose SHA-384 is published as SRI.
+		// IIFE bundle for the CDN distribution at payments.1stflock.com
+		// (live) and sandbox.payments.1stflock.com (sandbox). Loading via
+		// <script src> auto-registers <flock-donate>; the bundle uses
+		// `document.currentScript?.src` at runtime to detect which CDN
+		// host loaded it (see `src/sdk-environment.ts`) and enforces a
+		// cross-mismatch error when a `pk_live_*` key is supplied to the
+		// sandbox bundle (or vice versa). This is the bundle whose
+		// SHA-384 is published as SRI.
 		entry: { "index.iife": "src/index.ts" },
 		format: ["iife"],
 		target: "es2022",

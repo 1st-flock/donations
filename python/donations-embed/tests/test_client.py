@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from pytest_httpx import HTTPXMock
 
 from donations_embed import (
@@ -26,7 +27,8 @@ from donations_embed import (
     WebhookTestResponse,
     idempotency_key,
 )
-from tests.conftest import TEST_BASE_URL, TEST_SECRET_KEY
+from donations_embed._http import DEFAULT_BASE_URL
+from tests.conftest import TEST_BASE_URL, TEST_LIVE_KEY, TEST_SECRET_KEY
 
 
 def _donation_record(donation_id: str = "8a1b9c4d-1234-4321-9abc-def012345678") -> dict[str, object]:
@@ -361,7 +363,7 @@ async def test_user_agent_header_includes_sdk_version(
     request = httpx_mock.get_request()
     assert request is not None
     ua = request.headers.get("User-Agent", "")
-    assert "onefirstflock-donations-embed/1.0.0" in ua
+    assert "onefirstflock-donations-embed/1.1.0" in ua
     assert "python/" in ua
 
 
@@ -425,3 +427,76 @@ async def test_base_url_trailing_slash_is_tolerated(httpx_mock: HTTPXMock) -> No
         await client.list_donations()
     finally:
         await client.aclose()
+
+
+# ------------------------------------------------------------- environment
+
+async def test_environment_resolves_to_live_for_sk_live_key() -> None:
+    """A ``sk_live_*`` secret key resolves to the ``"live"`` environment."""
+    client = Client(api_key=TEST_LIVE_KEY, base_url=TEST_BASE_URL)
+    try:
+        assert client.environment == "live"
+    finally:
+        await client.aclose()
+
+
+async def test_environment_resolves_to_test_for_sk_test_key() -> None:
+    """A ``sk_test_*`` secret key resolves to the ``"test"`` environment."""
+    client = Client(api_key=TEST_SECRET_KEY, base_url=TEST_BASE_URL)
+    try:
+        assert client.environment == "test"
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.parametrize(
+    "bad_key",
+    [
+        "",
+        "not-a-key",
+        "pk_live_xxx",
+        "pk_test_xxx",
+        "sk_unknown_xxx",
+        "sk_live",  # missing trailing underscore + payload
+        "SK_LIVE_xxx",  # uppercase prefix
+    ],
+)
+def test_constructor_rejects_non_secret_keys(bad_key: str) -> None:
+    """Empty, publishable, and unknown-prefix keys raise ``ValueError``."""
+    with pytest.raises(ValueError):
+        Client(api_key=bad_key, base_url=TEST_BASE_URL)
+
+
+def test_constructor_rejects_non_string_keys() -> None:
+    """A non-string ``api_key`` (e.g. ``None``) raises ``ValueError``.
+
+    The Pydantic-mypy plugin lets callers compose Settings models that
+    might unwrap ``None``-valued env vars. We surface that as a
+    construction-time ``ValueError`` rather than a runtime ``TypeError``.
+    """
+    # Cast through ``Any`` — we are deliberately exercising the runtime
+    # shape check, not type-checking compliance.
+    from typing import Any, cast
+
+    with pytest.raises(ValueError):
+        Client(api_key=cast(Any, None), base_url=TEST_BASE_URL)
+
+
+async def test_default_base_url_is_single_api_host() -> None:
+    """Live and test SDKs share the single API host (no env-routing client-side).
+
+    Server-side SDKs do not switch hosts based on environment — the
+    platform routes between live and sandbox processors based on the
+    supplied secret key. Customers running against an internal
+    pre-prod / staging host can still override ``base_url`` explicitly.
+    """
+    live = Client(api_key=TEST_LIVE_KEY)
+    test = Client(api_key=TEST_SECRET_KEY)
+    try:
+        # Direct attribute access on the transport keeps the assertion
+        # honest — we are verifying the *resolved* base URL, not a copy.
+        assert live._transport._base_url == DEFAULT_BASE_URL
+        assert test._transport._base_url == DEFAULT_BASE_URL
+    finally:
+        await live.aclose()
+        await test.aclose()
