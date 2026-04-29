@@ -303,14 +303,19 @@ smoke:e2e:full:
       - smoke/test-results/
     expire_in: 30 days
   rules:
-    # Manual on every push (operator can hit play when curious).
-    - when: manual
+    # Auto-run on every MR + main push + schedule + manual trigger. Failures
+    # surface in the pipeline view but don't block the parent (allow_failure)
+    # so a missing-staging-env or transient-runner issue isn't a publish
+    # blocker. Once the staging seed endpoint exists OR the local-mode boot
+    # is wired into CI, drop allow_failure to make this a hard gate.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       allow_failure: true
-    # Scheduled nightly via the GitLab schedule the operator configures.
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      allow_failure: true
     - if: $CI_PIPELINE_SOURCE == "schedule"
-    # Operators may also force a full run by setting RUN_FULL_SMOKE=1 on
-    # a manual pipeline trigger.
+      allow_failure: true
     - if: $RUN_FULL_SMOKE == "1"
+      allow_failure: true
 
 # ---------------------------------------------------------------------------
 # CDN-publish dry-run (Plan 9A)
