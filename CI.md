@@ -44,17 +44,22 @@ stages: test → security → publish → postpublish
 v1.0.0 ──→  │ test:node         │→ │ security:node:embed  │→ │ publish:embed│  │                 │
             │ test:python       │→ │ security:node:react  │→ │ publish:react│* │                 │
             │ test:go           │→ │ security:node:node   │→ │ publish:node │  │                 │
-            │ smoke:e2e:struct  │→ │ security:python      │→ │ publish:py   │  │                 │
-            │ smoke:e2e:full(M) │  │ security:go          │→ │ publish:go   │→ │ publish:go-tag  │
+            │ smoke:e2e:struct  │→ │ security:python      │→ │ publish:r2   │  │                 │
+            │ smoke:e2e:full(M) │  │ security:go          │→ │ publish:py   │→ │ publish:go-tag  │
+            │ test:r2:dry-run(M)│  │                      │  │ publish:go   │  │                 │
             └───────────────────┘  └──────────────────────┘  └──────────────┘  └─────────────────┘
                                                               * react also needs
                                                                 publish:embed (peer-dep)
+                                                              publish:r2 needs
+                                                                security:node:embed
+                                                                + smoke:e2e:structural
 ```
 
-Job count: 16 total (4 in `test`, 5 in `security`, 5 in `publish`, 1
+Job count: 18 total (5 in `test`, 5 in `security`, 6 in `publish`, 1
 in `postpublish`, plus the manual `smoke:e2e:full`). On a release tag,
-~14 of those run automatically (the manual `smoke:e2e:full` only fires
-when an operator triggers it).
+~16 of those run automatically (the manual `smoke:e2e:full` and the
+MR-only `test:r2-publish:dry-run` only fire when their conditions are
+met).
 
 | Trigger | Stages that fire |
 |---|---|
@@ -76,6 +81,7 @@ any publish lands.
 | `test:go` | `golang:1.22-alpine` | `go mod download` + `go vet` + `gofmt -l` + `go build` + `go test ./... -race -count=1 -v` |
 | `smoke:e2e:structural` | `playwright:v1.49.0-noble` | `tsc --noEmit` + `playwright test --list` + `bash -n` of seed/teardown scripts |
 | `smoke:e2e:full` | `playwright:v1.49.0-noble` | manual / scheduled — drives the full runbook against staging |
+| `test:r2-publish:dry-run` | `node:25-alpine` | builds the donations-embed bundle + SRI + SBOM, asserts the four CDN-publish files exist + non-zero + hashes match. No remote upload. MR + main only when `node/donations-embed/**` or `.gitlab-ci.yml` changes. |
 
 ### Stage: `security`
 
@@ -105,7 +111,7 @@ and the module path. The legacy `TAG_VERSION_MATCH_PREFIX` /
 
 ### Stage: `publish`
 
-Five parallel publish jobs. Each `needs:` its package's `security`
+Six parallel publish jobs. Each `needs:` its package's `security`
 gate AND `smoke:e2e:structural` to be green. Plus one explicit
 ordering edge: the React wrapper waits for the donations-embed publish
 to land first (peer-dep race avoidance — see below).
@@ -113,6 +119,7 @@ to land first (peer-dep race avoidance — see below).
 | Job | `needs:` | Publishes to |
 |---|---|---|
 | `publish:node:donations-embed` | `security:node:donations-embed`, `smoke:e2e:structural` | npm `@1st-flock/donations-embed` |
+| `publish:r2:donations-embed` | `security:node:donations-embed`, `smoke:e2e:structural` | CDN object store at `donations-embed-cdn` (4 objects: bundle + sourcemap + SRI + SBOM, all under `donations-embed/v<X.Y.Z>/`). Does NOT touch the `latest/v<MAJOR>.txt` alias — that promotion is manual per the operator runbook. |
 | `publish:node:donations-embed-react` | `security:node:donations-embed-react`, `smoke:e2e:structural`, **`publish:node:donations-embed`** | npm `@1st-flock/donations-embed-react` |
 | `publish:node:donations-embed-node` | `security:node:donations-embed-node`, `smoke:e2e:structural` | npm `@1st-flock/donations-embed-node` |
 | `publish:python:donations-embed` | `security:python:donations-embed`, `smoke:e2e:structural` | PyPI `onefirstflock-donations-embed` |
@@ -220,17 +227,23 @@ The `tag-version-match` gate no-ops locally (no `CI_COMMIT_TAG`).
 ## Required CI variables
 
 The operator must set these once in the project's CI/CD settings
-(Settings → CI/CD → Variables). Mark both as **Masked** and
+(Settings → CI/CD → Variables). Mark every entry as **Masked** and
 **Protected**.
 
 | Variable | Source | Used by |
 |---|---|---|
 | `NPM_TOKEN` | npmjs.com → automation token, scope `@1st-flock`, role `Publish` | `publish:node:donations-embed`, `publish:node:donations-embed-react`, `publish:node:donations-embed-node` |
 | `PYPI_TOKEN` | pypi.org → API token. Must be **account-scoped** for the very first publish (PyPI scoped tokens require the project to already exist on the index); after the first publish, can be narrowed to `onefirstflock-donations-embed` scope. | `publish:python:donations-embed` |
+| `CLOUDFLARE_API_TOKEN` | edge-platform dashboard → My Profile → API Tokens → Custom token, scope **Account → Workers R2 Storage → Edit** only. See [`docs/operators/r2-publish-setup.md`](docs/operators/r2-publish-setup.md) for the click-by-click. | `publish:r2:donations-embed` |
+| `CLOUDFLARE_ACCOUNT_ID` | edge-platform dashboard → Workers & Pages → top-right copy button | `publish:r2:donations-embed` |
 
 The Go publish path requires no token. `publish:go-tag` uses
 `CI_JOB_TOKEN`, which is auto-provisioned per job; no operator setup
 needed.
+
+For the full operator-facing variable reference (rotation, sources,
+masking semantics) see
+[`docs/operators/CI-VARIABLES.md`](docs/operators/CI-VARIABLES.md).
 
 ## Cutting a release
 
