@@ -40,6 +40,7 @@ func TestListDonations_RoundTrip(t *testing.T) {
 					"funds": [{"fund_id":"fund-1","fund_name":"General","amount_cents":5000}],
 					"refunded_amount_cents": 0,
 					"status": "completed",
+					"test_mode": true,
 					"created_at": "2026-04-25T18:30:25Z"
 				}
 			],
@@ -61,6 +62,9 @@ func TestListDonations_RoundTrip(t *testing.T) {
 	}
 	if page.Donations[0].Status != DonationStatusCompleted {
 		t.Fatalf("status: %v", page.Donations[0].Status)
+	}
+	if !page.Donations[0].TestMode {
+		t.Fatalf("test_mode: expected true (sandbox row), got false")
 	}
 	if page.NextCursor == nil || *page.NextCursor != "next_cur_token" {
 		t.Fatalf("next_cursor: %v", page.NextCursor)
@@ -109,6 +113,7 @@ func TestGetDonation_RoundTrip(t *testing.T) {
 			"funds": [],
 			"refunded_amount_cents": 0,
 			"status": "completed",
+			"test_mode": false,
 			"created_at": "2026-04-25T18:30:25Z"
 		}`))
 	}))
@@ -121,6 +126,9 @@ func TestGetDonation_RoundTrip(t *testing.T) {
 	}
 	if don.ID != "8a1b9c4d" {
 		t.Fatalf("id: %q", don.ID)
+	}
+	if don.TestMode {
+		t.Fatalf("test_mode: expected false (live row), got true")
 	}
 }
 

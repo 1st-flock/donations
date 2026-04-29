@@ -314,7 +314,18 @@ if err := store.RecordEvent(ctx, evt.ID); err != nil {
 
 ## Error handling
 
-Every API call surfaces a typed error. Pivot via `errors.As`, never on a status code:
+The SDK exposes two distinct error idioms — pick the right one for what you are doing:
+
+| Use | When | Stdlib helper |
+| --- | --- | --- |
+| **Concrete error types** (`*RateLimitError`, `*ValidationError`, `*NotFoundError`, …) | API call returned a typed error and you need a field off it (`RetryAfter`, `Code`, `Details`). | [`errors.As`](https://pkg.go.dev/errors#As) — type-asserts the chain into a typed pointer. |
+| **Sentinel errors** (`ErrSignatureMalformed`, `ErrSignatureMismatch`, `ErrTimestampOutOfRange`) | Webhook verifier failed and you want to branch on which check failed. | [`errors.Is`](https://pkg.go.dev/errors#Is) — walks the chain comparing identity. |
+
+Never branch on `err.Error()` text — it is not a stable contract. Never branch on the HTTP status code — the SDK already maps it to a typed error for you.
+
+### `errors.As` for typed API errors
+
+`errors.As` unwraps the error chain and assigns the matched concrete type to a pointer you supply. Use it for everything coming out of the API client:
 
 ```go
 import (
@@ -380,6 +391,72 @@ All concrete types embed `*APIError`, so `errors.As(err, &apiErr)` always works 
 - `RequestID string`
 
 `*RateLimitError` additionally exposes `RetryAfter time.Duration` parsed from the `Retry-After` response header (seconds or HTTP-date both supported).
+
+### `errors.Is` for webhook verification sentinels
+
+The webhook verifier returns errors that wrap one of three exported sentinel values. Because they are `error` values (not types), the right tool is `errors.Is`, which walks the chain comparing identity:
+
+```go
+import (
+    "errors"
+
+    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
+)
+
+evt, err := donationsembed.VerifyWebhook(body, signatureHeader, secret)
+if err != nil {
+    switch {
+    case errors.Is(err, donationsembed.ErrSignatureMalformed):
+        // The Flock-Signature header itself was missing parts or
+        // had a malformed shape. Almost always a misconfigured
+        // proxy / API gateway in front of your handler.
+        return http.StatusBadRequest
+
+    case errors.Is(err, donationsembed.ErrTimestampOutOfRange):
+        // The signed timestamp is older than the replay window
+        // (default 5 minutes). Either an actual replay attack
+        // OR a clock-skew issue between your server and ours.
+        return http.StatusUnauthorized
+
+    case errors.Is(err, donationsembed.ErrSignatureMismatch):
+        // The signature does not match the body using your
+        // configured secret. Either the wrong secret, or the
+        // body bytes were rewritten (re-marshaled JSON, gzip
+        // middleware that mutated the payload, etc).
+        return http.StatusUnauthorized
+
+    default:
+        // Should never happen — the verifier returns one of
+        // the three sentinels for every failure mode.
+        return http.StatusInternalServerError
+    }
+}
+```
+
+Production handlers should collapse `ErrTimestampOutOfRange` and `ErrSignatureMismatch` into a single `401` response — never confirm to the caller which check failed (that detail leaks information useful for forging requests). The `switch` above keeps them separate purely so your server-side logs can distinguish them; the HTTP status code returned to the caller is the same.
+
+### Cheat-sheet: which helper for which error?
+
+```go
+// API client error → errors.As → typed pointer.
+var rl *donationsembed.RateLimitError
+if errors.As(err, &rl) {
+    time.Sleep(rl.RetryAfter)
+}
+
+// Webhook sentinel → errors.Is → exported value.
+if errors.Is(err, donationsembed.ErrSignatureMismatch) {
+    return http.StatusUnauthorized
+}
+
+// Catch-all base type → errors.As against *APIError.
+var apiErr *donationsembed.APIError
+if errors.As(err, &apiErr) {
+    log.Printf("api error: status=%d code=%s rid=%s", apiErr.StatusCode, apiErr.Code, apiErr.RequestID)
+}
+```
+
+If you wrap the SDK's errors in your own (`fmt.Errorf("processing donation: %w", err)`), both helpers continue to work — they walk the wrapped chain.
 
 ## Retry behaviour and idempotency
 

@@ -32,7 +32,14 @@ type Donation struct {
 	RecurringID         *string           `json:"recurring_id,omitempty"`
 	RefundedAmountCents int64             `json:"refunded_amount_cents"`
 	Status              DonationStatus    `json:"status"`
-	CreatedAt           string            `json:"created_at"`
+	// TestMode is true when the donation was created via a sandbox key
+	// pair (pk_test_* / sk_test_*); false for live-key donations. It is
+	// the inverse of the live_mode flag on webhook envelopes — the value
+	// is the inverse so caller code can branch on a single test-mode
+	// boolean. Resolved server-side from the authenticating sk's
+	// environment column at request time.
+	TestMode  bool   `json:"test_mode"`
+	CreatedAt string `json:"created_at"`
 }
 
 // DonationList is the paginated response for ListDonations.

@@ -53,6 +53,7 @@ def _donation_record(donation_id: str = "8a1b9c4d-1234-4321-9abc-def012345678") 
         "recurring_id": None,
         "refunded_amount_cents": 0,
         "status": "completed",
+        "test_mode": False,
         "created_at": "2026-04-25T18:30:25Z",
     }
 

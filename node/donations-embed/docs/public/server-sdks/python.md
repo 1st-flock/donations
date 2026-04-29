@@ -57,19 +57,7 @@ async with Client(api_key=os.environ["FLOCK_SECRET_KEY"]) as client:
     ...
 ```
 
-For long-lived applications (FastAPI lifespan, Django async middleware), construct the client once at startup and close it on shutdown:
-
-```python
-client = Client(api_key=os.environ["FLOCK_SECRET_KEY"])
-
-@app.on_event("startup")
-async def startup() -> None:
-    app.state.flock = client
-
-@app.on_event("shutdown")
-async def shutdown() -> None:
-    await app.state.flock.aclose()
-```
+For long-lived applications, construct the client once at process start. The dedicated [Using with FastAPI](#using-with-fastapi) section below shows the recommended `lifespan` + dependency-injection recipe; for Django and other frameworks, attach the client to a process-wide singleton and close it during the framework's shutdown signal.
 
 ### Constructor arguments
 
@@ -190,17 +178,113 @@ print("Queued event id:", result.event_id)
 
 Your endpoint receives a normal-looking event whose `data.object.synthetic` flag is set to `True` so your handler can branch on it and skip downstream processing during integration testing.
 
-## Verify a webhook
+## Using with FastAPI
 
-The verifier is constant-time and supports both sync and async APIs. It returns a parsed, discriminated event union on success; raises one of `WebhookFormatError`, `WebhookTimestampError`, or `WebhookSignatureError` on failure.
+The SDK is designed to drop into FastAPI's `lifespan` context manager and dependency-injection system. Construct the `Client` exactly once during startup, share its connection pool across every request, and close it on shutdown.
 
-Pass the **raw bytes** the platform delivered. Re-serialising the JSON before verifying changes the bytes and the signature will not match.
+### Lifespan + dependency injection
 
-### FastAPI
+`main.py`:
 
 ```python
 import os
-from fastapi import FastAPI, Header, HTTPException, Request
+from contextlib import asynccontextmanager
+from typing import Annotated, AsyncIterator
+
+from fastapi import Depends, FastAPI, Request
+
+from donations_embed import Client
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Construct exactly once for the life of the process.
+    client = Client(api_key=os.environ["FLOCK_SECRET_KEY"])
+    app.state.flock = client
+    try:
+        yield
+    finally:
+        # aclose() drains in-flight requests and releases the connection pool.
+        await client.aclose()
+
+app = FastAPI(lifespan=lifespan)
+
+
+def get_flock(request: Request) -> Client:
+    """Inject the shared Donations Embed client into a route."""
+    return request.app.state.flock
+
+
+@app.get("/recent-donations")
+async def recent_donations(
+    flock: Annotated[Client, Depends(get_flock)],
+) -> dict[str, list[dict[str, object]]]:
+    page = await flock.list_donations(limit=25)
+    return {
+        "donations": [
+            {
+                "id": str(d.id),
+                "confirmation_id": d.confirmation_id,
+                "amount_cents": d.gross_amount_cents,
+                "fund": d.funds[0].fund_name if d.funds else None,
+            }
+            for d in page.donations
+        ],
+    }
+```
+
+A few details that matter:
+
+- **One client per process, not per request.** The `httpx.AsyncClient` underneath maintains a connection pool. Re-creating it on every request defeats the pool and ~triples per-call latency in our benchmarks.
+- **`lifespan` is the modern API.** The older `@app.on_event("startup")` / `@app.on_event("shutdown")` decorators still work but are deprecated as of Starlette 0.32.
+- **Always `aclose()` on shutdown.** Skipping it leaks file descriptors on hot-reload and emits a `ResourceWarning` under `python -W error`. The `try / finally` around `yield` ensures `aclose()` runs even when the app exits abnormally.
+- **`get_flock` is a regular function, not async.** The dependency is a synchronous accessor for an already-constructed client, so it does not need to `await` anything. Type-annotate the return as `Client` so editor autocomplete works on the injected instance.
+- **Override the dependency in tests.** Use `app.dependency_overrides[get_flock] = lambda: stub_client` to inject a stub during pytest fixtures; the lifespan never runs in unit tests this way.
+
+### Per-organisation clients
+
+If your SaaS hosts multiple 1st Flock organisations and each one has its own secret key, cache one client per key in a plain dict guarded by an `asyncio.Lock`:
+
+```python
+import asyncio
+
+_clients: dict[str, Client] = {}
+_clients_lock = asyncio.Lock()
+
+async def client_for_org(api_key: str) -> Client:
+    async with _clients_lock:
+        existing = _clients.get(api_key)
+        if existing is not None:
+            return existing
+        new = Client(api_key=api_key)
+        _clients[api_key] = new
+        return new
+```
+
+Pair it with shutdown cleanup so every cached client drains:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        async with _clients_lock:
+            for client in _clients.values():
+                await client.aclose()
+            _clients.clear()
+```
+
+For read-heavy workloads the dict is fine. If you have thousands of orgs and do not want a long-tail of idle clients pinning sockets, evict idle entries on a timer or drop the cache entirely and accept the per-request construction cost — at that scale, pool churn is already overshadowed by your own request fan-out.
+
+### Webhook handler in the same app
+
+The webhook handler shares the same FastAPI app but does **not** use the `Client` — verification is pure-Python with no network I/O, so `verify_webhook` is a free function. Keep your route shape consistent with the donation-list route above:
+
+```python
+import os
+from typing import Annotated
+
+from fastapi import Header, HTTPException, Request
 from donations_embed import (
     DonationCompletedEvent,
     DonationRefundedEvent,
@@ -211,19 +295,17 @@ from donations_embed import (
     verify_webhook,
 )
 
-app = FastAPI()
 WEBHOOK_SECRET = os.environ["FLOCK_WEBHOOK_SECRET"]
 
-@app.post("/webhooks/flock")
+@app.post("/webhooks/flock", status_code=204)
 async def receive_webhook(
     request: Request,
-    flock_signature: str = Header(..., alias="Flock-Signature"),
-) -> dict[str, str]:
+    flock_signature: Annotated[str, Header(alias="Flock-Signature")],
+) -> None:
     body = await request.body()
     try:
         event = verify_webhook(body, flock_signature, WEBHOOK_SECRET)
     except (WebhookSignatureError, WebhookTimestampError, WebhookFormatError):
-        # Always return 401 — never confirm which check failed.
         raise HTTPException(status_code=401, detail="invalid signature") from None
 
     match event:
@@ -234,11 +316,20 @@ async def receive_webhook(
         case KeyFrozenEvent():
             await alert_on_call(event.data.object)
         case _:
-            pass  # Ignore unknown event types.
-
-    # Always 2xx after a successful verify; the platform retries on non-2xx.
-    return {"status": "ok"}
+            pass
 ```
+
+The webhook route does not need the injected `Client` — it just needs the verifier and your downstream business logic.
+
+## Verify a webhook
+
+The verifier is constant-time and supports both sync and async APIs. It returns a parsed, discriminated event union on success; raises one of `WebhookFormatError`, `WebhookTimestampError`, or `WebhookSignatureError` on failure.
+
+Pass the **raw bytes** the platform delivered. Re-serialising the JSON before verifying changes the bytes and the signature will not match.
+
+### FastAPI
+
+For the FastAPI handler, including how to share the `Client` across requests via `lifespan`, see [Using with FastAPI → Webhook handler in the same app](#using-with-fastapi).
 
 ### Django (async view)
 

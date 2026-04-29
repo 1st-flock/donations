@@ -83,6 +83,35 @@ Every non-2xx response uses the same JSON envelope:
 
 The HTTP `x-request-id` response header carries a server-side correlation ID; include it when contacting support so we can trace the request quickly.
 
+### Deprecation header
+
+If you call an endpoint that has been deprecated but is still in its [365-day deprecation window](./operations#deprecation-timeline), the response carries an additional header so your monitoring can flag it:
+
+```http
+Flock-Deprecation: 2027-04-30 superseded by GET /v1/embed/donations
+```
+
+| Field | Description |
+| --- | --- |
+| Removal date | ISO 8601 date (`YYYY-MM-DD`) on which the endpoint stops responding. After this date, the same call returns `410 Gone`. |
+| Message | Free-text guidance pointing at the replacement. Surface this in your alerts so the on-call engineer can act on it directly. |
+
+Concrete response example — a deprecated endpoint that still returns its normal body, with the deprecation header attached:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Flock-Deprecation: 2027-04-30 superseded by GET /v1/embed/donations
+x-request-id: req_8a1b9c4d-1234-4321-9abc-def012345678
+
+{
+  "donations": [ ... ],
+  "next_cursor": null
+}
+```
+
+Treat any HTTP response carrying `Flock-Deprecation` as a soft warning, not an error. Log it (with the removal date), wire an alert that fires once per (endpoint, removal-date) tuple, and migrate to the replacement before the date in the header. The header is also surfaced via every SDK as a structured warning callback — see the language pages under [Server SDKs](./server-sdks) for the per-language hook.
+
 | HTTP status | Meaning |
 | --- | --- |
 | 400 | Bad request — malformed query parameters or body. |
@@ -141,12 +170,15 @@ Returns donations for the authenticated organisation, ordered `(created_at DESC,
       "recurring_id": null,
       "refunded_amount_cents": 0,
       "status": "completed",
+      "test_mode": false,
       "created_at": "2026-04-25T18:30:25Z"
     }
   ],
   "next_cursor": null
 }
 ```
+
+The `test_mode` field is `true` when the row was created via a sandbox key pair (`pk_test_*` / `sk_test_*`) and `false` for live-key rows. It is the inverse of the `live_mode` field on webhook envelopes — a single boolean that lets your downstream code branch on test vs live without re-deriving the environment from the key prefix.
 
 **Possible errors:** 400, 401, 403, 429.
 
@@ -366,6 +398,7 @@ To **inspect** delivery history, the Hub portal's **Donations Embed → Webhooks
 | `recurring_id` | UUID \| null | Linked recurring schedule, if this donation is a recurring cycle. |
 | `refunded_amount_cents` | integer | Total refunded, in cents. |
 | `status` | enum | `pending`, `completed`, `failed`, `refunded`, `partial_refund`. |
+| `test_mode` | boolean | `true` for sandbox-key rows; `false` for live-key rows. Inverse of `live_mode` on webhook envelopes. |
 | `created_at` | ISO 8601 timestamp | |
 
 ### FundAllocation

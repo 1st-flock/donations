@@ -84,6 +84,7 @@ describe("Client — listDonations", () => {
 							funds: [],
 							refunded_amount_cents: 0,
 							status: "completed",
+							test_mode: true,
 							created_at: "2026-04-25T18:30:00Z",
 						},
 					],
@@ -122,6 +123,7 @@ describe("Client — getDonation", () => {
 					funds: [],
 					refunded_amount_cents: 0,
 					status: "completed",
+					test_mode: false,
 					created_at: "2026-04-25T18:30:00Z",
 				},
 			},
@@ -133,6 +135,7 @@ describe("Client — getDonation", () => {
 		});
 		const donation = await client.getDonation("d1");
 		expect(donation.id).toBe("d1");
+		expect(donation.test_mode).toBe(false);
 		expect(m.calls[0]?.url).toContain("/v1/embed/donations/d1");
 	});
 
@@ -153,6 +156,7 @@ describe("Client — getDonation", () => {
 					funds: [],
 					refunded_amount_cents: 0,
 					status: "completed",
+					test_mode: false,
 					created_at: "2026-04-25T18:30:00Z",
 				},
 			},

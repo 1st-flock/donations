@@ -53,6 +53,12 @@ class Donation(BaseModel):
         description="Cumulative refunded amount; equals ``gross_amount_cents`` for a full refund.",
     )
     status: DonationStatus
+    test_mode: bool = Field(
+        description=(
+            "True for sandbox-key rows (``pk_test_*`` / ``sk_test_*``); "
+            "False for live-key rows. Inverse of ``live_mode`` on webhook envelopes."
+        ),
+    )
     created_at: datetime
 
 

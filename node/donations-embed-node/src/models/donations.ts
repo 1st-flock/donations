@@ -58,6 +58,13 @@ export interface Donation {
 	 */
 	refunded_amount_cents: number;
 	status: DonationStatus;
+	/**
+	 * `true` when the row was created via a sandbox key pair (`pk_test_*`
+	 * / `sk_test_*`); `false` for live-key rows. Inverse of `live_mode`
+	 * on webhook envelopes — a single boolean lets caller code branch on
+	 * test vs live without re-deriving environment from the key prefix.
+	 */
+	test_mode: boolean;
 	/** ISO-8601 timestamp at which the donation was created. */
 	created_at: string;
 }

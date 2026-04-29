@@ -148,6 +148,7 @@ def test_donation_round_trip() -> None:
         "recurring_id": None,
         "refunded_amount_cents": 0,
         "status": "completed",
+        "test_mode": False,
         "created_at": "2026-04-25T18:30:25Z",
     }
     donation = Donation.model_validate(raw)
@@ -176,6 +177,7 @@ def test_donation_list_response_round_trip() -> None:
                 "recurring_id": None,
                 "refunded_amount_cents": 0,
                 "status": "completed",
+                "test_mode": True,
                 "created_at": "2026-04-25T18:30:25Z",
             }
         ],
@@ -200,6 +202,7 @@ def test_donation_rejects_extra_fields() -> None:
         "funds": [],
         "refunded_amount_cents": 0,
         "status": "completed",
+        "test_mode": False,
         "created_at": "2026-04-25T18:30:25Z",
         "ghost_field": "should_be_rejected",
     }
@@ -221,6 +224,7 @@ def test_donation_negative_amount_rejected() -> None:
         "funds": [],
         "refunded_amount_cents": 0,
         "status": "completed",
+        "test_mode": False,
         "created_at": "2026-04-25T18:30:25Z",
     }
     with pytest.raises(PydanticValidationError):
