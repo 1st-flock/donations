@@ -159,7 +159,7 @@ under the hood via `scripts/seed-test-tenant.sh`.
 - **Fields**: Name (e.g. `"Main website"`).
 - **Backend**: `POST /v1/embed/keys` with body
   `{"name": "Main website", "environment": "live"}`.
-  Requires `embed.keys.write` RBAC plus a recent re-auth challenge
+  Requires `donations.keys.write` RBAC plus a recent re-auth challenge
   (`X-Reauth-Challenge` header from `POST /v1/auth/re-authenticate` — the hub
   UI handles this automatically).
 - **Expected response (201)**:
