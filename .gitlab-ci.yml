@@ -79,8 +79,11 @@ stages:
   - postpublish
 
 default:
+  # Use the self-hosted runner so we don't burn shared-runner SaaS minutes
+  # on every push. Every job inherits this unless it overrides ``tags:``.
+  # Mirrors the integration-test job pattern in main-api/.gitlab-ci.yml.
   tags:
-    - saas-linux-small-arm64
+    - docker
 
 # ===========================================================================
 # Reusable rules
@@ -336,7 +339,11 @@ test:r2-publish:dry-run:
       - node/donations-embed/node_modules/
     policy: pull
   before_script:
-    - apk add --no-cache git python3 make g++
+    # ``openssl`` is required for the SRI cross-check below (sha384 dgst).
+    # Without it the dry-run failed at the SRI assertion with exit code
+    # 127 ("openssl: not found"). The publish:r2:donations-embed job at
+    # the bottom of this file already installs it on the same image.
+    - apk add --no-cache git python3 make g++ openssl
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
