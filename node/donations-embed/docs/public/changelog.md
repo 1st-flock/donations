@@ -17,6 +17,42 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.1+ — Hostname split
+
+The browser embed bundle now ships from environment-specific hosts:
+
+- **Live mode** — `https://payments.1stflock.com/v1/flock-donate.js`, paired with `pk_live_…` publishable keys.
+- **Sandbox mode** — `https://sandbox.payments.1stflock.com/v1/flock-donate.js`, paired with `pk_test_…` publishable keys.
+
+The legacy single-host bundle at `https://embed.1stflock.com/v1/flock-donate.js` continues to resolve and serve the same bytes — existing integrations are not broken — but **new integrations should use the env-specific hosts** so the SDK can enforce the key/host pairing.
+
+### Why the split
+
+Previously, a single host served the embed for both environments and key-environment validation happened only at the API edge (a `pk_test_…` key paired with a live API endpoint returned `401`). The split lets the SDK fail fast on the client, with a clear actionable error, before any network call.
+
+### Cross-mismatch enforcement
+
+The SDK now refuses to mount when the key environment does not match the host:
+
+> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
+
+This catches an entire class of "wrong key in the wrong environment" mistakes at integration time — before any donor sees a broken flow.
+
+### Migration
+
+If you are integrating fresh, copy the snippet from the Hub's **Embed Snippet** card; it always uses the env-paired host for the key environment you selected.
+
+If you have an existing integration on the legacy host, no immediate action is required — the legacy host continues to serve. When you next touch the snippet (or rotate keys), swap to the env-paired host:
+
+- **Live integrations**: change `embed.1stflock.com` → `payments.1stflock.com` in the script `src`.
+- **Sandbox integrations**: change `embed.1stflock.com` → `sandbox.payments.1stflock.com` in the script `src`.
+
+The bundle bytes are identical, so the SRI `integrity` value does not change.
+
+CSP allowlists should be updated to include the new hosts. The full recipe is in [Compliance & Security → CSP and SRI recipe](./compliance#csp-and-sri-recipe).
+
+---
+
 ## v1.0.0 — 2026-04-25
 
 Initial general-availability release.
@@ -35,7 +71,7 @@ Initial general-availability release.
 - **Rate limits**: 60 req/min per browser key, 1000 req/min per secret key, 1000 req/min per Hub user.
 - **Sandbox cluster** at `https://api.sandbox.1stflock.com` with the same wire format and SDK code path.
 
-#### Browser embed (`@1st-flock/donations-embed`, `https://embed.1stflock.com/v1/flock-donate.js`)
+#### Browser embed (`@1st-flock/donations-embed`, `https://payments.1stflock.com/v1/flock-donate.js` for live and `https://sandbox.payments.1stflock.com/v1/flock-donate.js` for sandbox)
 
 - **Web component** — `<flock-donate>` with eighteen configurable attributes covering keys, render modes, fund and frequency restrictions, fee coverage, recurring opt-in, themes, success modes, amount limits, language, analytics opt-out (`data-no-analytics`), and the trust-footer toggle.
 - **React wrapper** — `<FlockDonate>` from `@1st-flock/donations-embed-react`. Seventeen of the eighteen attributes are mapped as React props (e.g. `data-no-analytics` → `noAnalytics`); plus typed `on*` handlers for the five `CustomEvent`s. The one omitted prop is `trust-footer`; see [Browser Embed → trust-footer](./browser-embed#trust-footer) for a `ref`-based workaround pending the next minor wrapper release.

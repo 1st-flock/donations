@@ -40,7 +40,7 @@ You do not need a secret key for a basic embed integration; copy that only if yo
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 4. Click **Preview** to see the rendered embed.
@@ -72,9 +72,12 @@ When you are ready to take real donations:
 1. Generate a live key pair in the Hub (environment set to **Live**).
 2. Edit the WordPress page.
 3. Replace the `pk_test_…` value in the snippet with the new `pk_live_…` value.
-4. Update the page.
+4. Change the script `src` from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` to `https://payments.1stflock.com/v1/flock-donate.js`.
+5. Update the page.
 
-That is the entire production cutover.
+That is the entire production cutover. The publishable key and the script host must change together — they are paired.
+
+> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 
 ## Customisation
 
@@ -88,7 +91,7 @@ Inline (the default) renders the flow directly on the page. Switch to a launcher
   mode="modal"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 Or a side drawer that slides in from the right:
@@ -99,7 +102,7 @@ Or a side drawer that slides in from the right:
   mode="drawer"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 ### Constrain to a specific fund
@@ -113,7 +116,7 @@ If you want the page to give only to one fund (for example, a building campaign 
   funds="building"
   default-fund="building"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 The fund picker is hidden when only one fund is available.
@@ -127,7 +130,7 @@ Pick one of the four built-in presets — `modern` (default), `minimal`, `classi
   publishable-key="pk_test_REPLACE_ME"
   theme="classic"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 For per-organisation theming (logo, colours, fonts) without editing every page, configure the theme JSON in the Hub under **Donations Embed → Theme**.
@@ -140,7 +143,7 @@ The full attribute reference, including every customisation option, is in [Brows
 
 > **Note:** **The script tag disappears every time I save.** WordPress' built-in HTML sanitiser strips unknown tags from non-administrator users. If you are signed in as an administrator and the snippet still gets stripped, you have a security plugin doing it. Allowlist `<flock-donate>` and the `<script>` tag in your security plugin's content filter.
 
-> **Note:** **The snippet renders, but I see "Failed to load embed".** Your hosting's Web Application Firewall (WAF) may be blocking the script load from `embed.1stflock.com`. Allowlist that domain in your WAF rules.
+> **Note:** **The snippet renders, but I see "Failed to load embed".** Your hosting's Web Application Firewall (WAF) may be blocking the script load from `payments.1stflock.com` (live mode) or `sandbox.payments.1stflock.com` (sandbox mode). Allowlist whichever host your snippet uses in your WAF rules.
 
 > **Note:** **My theme's styles are colliding with the embed.** They cannot be — the embed renders inside Shadow DOM, which is isolated from your theme's CSS. If something looks off, it is the embed's own styling. Configure the theme JSON in the Hub or set CSS custom properties on the `<flock-donate>` element directly. See [Browser Embed → Theming and brand](../browser-embed#theming-and-brand).
 

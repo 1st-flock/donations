@@ -41,7 +41,7 @@ In the 1st Flock Hub:
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 7. Click **Update**.
@@ -66,7 +66,12 @@ When you are ready to take real donations:
 1. Generate a live key pair in the Hub (environment set to **Live**).
 2. Edit the page in Wix.
 3. Open the Embed HTML element and replace the `pk_test_…` value with the new `pk_live_…` value.
-4. Publish.
+4. In the same snippet, change the script `src` from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` to `https://payments.1stflock.com/v1/flock-donate.js`.
+5. Publish.
+
+The publishable key and the script host must change together — they are paired.
+
+> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 
 ## Customisation
 
@@ -80,7 +85,7 @@ For a non-disruptive call-to-action that opens the flow in a modal:
   mode="modal"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 In modal mode, you can shrink the Embed HTML element on the Wix canvas down to roughly 200 px × 80 px — only the launcher button needs space; the modal opens at viewport scale.
@@ -93,7 +98,7 @@ In modal mode, you can shrink the Embed HTML element on the Wix canvas down to r
   funds="general"
   default-fund="general"
 ></flock-donate>
-<script type="module" src="https://embed.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
 ```
 
 The fund picker is hidden when only one fund is available.

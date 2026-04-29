@@ -25,13 +25,13 @@ The Payment Card Industry Data Security Standard (PCI DSS) defines several Self-
 - Accept card-not-present transactions only (no in-person card swipes).
 - Have **fully outsourced** all payment processing to a PCI DSS validated third-party service provider.
 - Do not store, process, or transmit account data on their systems.
-- Do not host any HTML or JavaScript that captures account data — the payment form is served entirely from the third-party service provider's domain (in our case, the embed's tokenisation iframe is served from `embed.1stflock.com`).
+- Do not host any HTML or JavaScript that captures account data — the payment form is served entirely from the third-party service provider's domain (in our case, the embed's tokenisation iframe is served from `payments.1stflock.com` for live mode, and `sandbox.payments.1stflock.com` for sandbox / test mode).
 
 SAQ A merchants answer roughly 22 questions per quarter (versus hundreds for SAQ D) and have no on-site assessment requirement. It is by a wide margin the cheapest and fastest way to be PCI compliant.
 
 ### Why your integration qualifies for SAQ A
 
-When a donor enters their card, the card form rendered inside `<flock-donate>` is **not part of your page**. It is rendered inside an iframe loaded from `embed.1stflock.com` — a domain we operate, certified annually under PCI DSS as a Service Provider Level 1.
+When a donor enters their card, the card form rendered inside `<flock-donate>` is **not part of your page**. It is rendered inside an iframe loaded from a domain we operate, certified annually under PCI DSS as a Service Provider Level 1: `payments.1stflock.com` for live donations, and `sandbox.payments.1stflock.com` for sandbox / test donations.
 
 The card data is tokenised inside that iframe before any field value crosses the iframe boundary. Your page never sees the card number, expiry, or CVV. Your server never sees them. Even our own backend never sees the raw card number — the tokenisation iframe sends them directly to the certified vault, which returns a single-use token that is what eventually flows through our API.
 
@@ -65,25 +65,29 @@ Add the following sources to the matching directives. Merge with whatever you al
 
 | Directive | Required source | Purpose |
 | --- | --- | --- |
-| `script-src` | `https://embed.1stflock.com` | Loads the `<flock-donate>` web component bundle. |
+| `script-src` | `https://payments.1stflock.com` | Loads the `<flock-donate>` web component bundle (live mode). |
+| `script-src` | `https://sandbox.payments.1stflock.com` | Loads the `<flock-donate>` web component bundle (sandbox mode). |
 | `connect-src` | `https://api.1stflock.com` | API calls from the embed (`/v1/embed/config`, `/v1/embed/sessions`, etc.). |
 | `connect-src` | `https://api.sandbox.1stflock.com` | API calls in sandbox mode. |
-| `frame-src` | `https://embed.1stflock.com` | The tokenisation iframe. |
+| `frame-src` | `https://payments.1stflock.com` | The tokenisation iframe (live mode). |
+| `frame-src` | `https://sandbox.payments.1stflock.com` | The tokenisation iframe (sandbox mode). |
 | `style-src` | `'unsafe-inline'` (or a per-request nonce) | The embed injects a single inline `<style>` per render to apply theme tokens. |
-| `img-src` | `https://embed.1stflock.com` | Brand logos and trust-mark images. |
-| `font-src` | `https://embed.1stflock.com` | Embedded UI font (when the active theme uses a custom font). |
+| `img-src` | `https://payments.1stflock.com` | Brand logos and trust-mark images (live mode). |
+| `img-src` | `https://sandbox.payments.1stflock.com` | Brand logos and trust-mark images (sandbox mode). |
+| `font-src` | `https://payments.1stflock.com` | Embedded UI font (live mode, when the active theme uses a custom font). |
+| `font-src` | `https://sandbox.payments.1stflock.com` | Embedded UI font (sandbox mode, when the active theme uses a custom font). |
 
 A production-ready CSP that supports the embed:
 
 ```http
 Content-Security-Policy:
   default-src 'self';
-  script-src 'self' https://embed.1stflock.com;
+  script-src 'self' https://payments.1stflock.com https://sandbox.payments.1stflock.com;
   style-src 'self' 'unsafe-inline';
   connect-src 'self' https://api.1stflock.com https://api.sandbox.1stflock.com;
-  frame-src 'self' https://embed.1stflock.com;
-  img-src 'self' data: https://embed.1stflock.com;
-  font-src 'self' https://embed.1stflock.com;
+  frame-src 'self' https://payments.1stflock.com https://sandbox.payments.1stflock.com;
+  img-src 'self' data: https://payments.1stflock.com https://sandbox.payments.1stflock.com;
+  font-src 'self' https://payments.1stflock.com https://sandbox.payments.1stflock.com;
   object-src 'none';
   base-uri 'self';
   form-action 'self';
@@ -91,22 +95,26 @@ Content-Security-Policy:
 
 If your site already uses a CSP nonce strategy, you can replace `'unsafe-inline'` for `style-src` with a per-request nonce — generate the nonce, attach it to your `<style>` tags, and include `'nonce-<value>'` in the CSP.
 
-For a sandbox-only environment, you may omit the `https://api.1stflock.com` source. For a live-only environment, you may omit `https://api.sandbox.1stflock.com`. Both are listed above so a single header works in either environment.
+For a sandbox-only environment, you may omit the live sources (`https://api.1stflock.com`, `https://payments.1stflock.com`). For a live-only environment, you may omit the sandbox sources (`https://api.sandbox.1stflock.com`, `https://sandbox.payments.1stflock.com`). Both pairs are listed above so a single header works in either environment.
+
+> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 
 ### Subresource Integrity (SRI)
 
-When you load the embed via `<script>` tag (rather than a bundler import), you can pin the bundle's hash so a tampered file is rejected by the browser. The current v1 SRI hash is published at `https://embed.1stflock.com/v1/INTEGRITY.txt` and is updated whenever the bundle changes (which is rare — minor v1 patches re-use the same hash unless the bytes change).
+When you load the embed via `<script>` tag (rather than a bundler import), you can pin the bundle's hash so a tampered file is rejected by the browser. The current v1 SRI hash is published at `https://payments.1stflock.com/v1/INTEGRITY.txt` (live mode) and `https://sandbox.payments.1stflock.com/v1/INTEGRITY.txt` (sandbox mode), and is updated whenever the bundle changes (which is rare — minor v1 patches re-use the same hash unless the bytes change). The two environments share the same bundle bytes and therefore the same SRI hash.
 
 ```html
 <script
   type="module"
-  src="https://embed.1stflock.com/v1/flock-donate.js"
+  src="https://payments.1stflock.com/v1/flock-donate.js"
   integrity="sha384-<HASH_FROM_INTEGRITY_TXT>"
   crossorigin="anonymous"
 ></script>
 ```
 
-The hash file is updated atomically — at any given moment, the hash you fetch matches the bundle that is being served. If you want to lock to a specific version forever, request a permanent versioned URL from your account manager (e.g. `https://embed.1stflock.com/v1.0.0/flock-donate.js`).
+For sandbox / test-mode integrations, replace the `src` host with `https://sandbox.payments.1stflock.com/v1/flock-donate.js`. The `integrity` value is the same in both environments.
+
+The hash file is updated atomically — at any given moment, the hash you fetch matches the bundle that is being served. If you want to lock to a specific version forever, request a permanent versioned URL from your account manager (e.g. `https://payments.1stflock.com/v1.0.0/flock-donate.js`, or `https://sandbox.payments.1stflock.com/v1.0.0/flock-donate.js` for sandbox).
 
 > **Note:** SRI is optional. The bundle is served from a domain we control with TLS and HSTS; tampering at the network layer is already infeasible. SRI adds a defence-in-depth layer for high-security environments.
 

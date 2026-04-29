@@ -274,10 +274,10 @@ under the hood via `scripts/seed-test-tenant.sh`.
   Choose the key from the dropdown → toggle "Reveal publishable key"
   (`data-testid="reveal-pk-toggle"`) → click "Copy snippet"
   (`data-testid="snippet-copy-button"`).
-- **The snippet** (canonical form):
+- **The snippet** (canonical form, live mode — sandbox swaps `payments` for `sandbox.payments` and uses a `pk_test_…` key):
   ```html
   <!-- 1st Flock Donations Embed -->
-  <script src="https://embed.1stflock.com/v1.js" async defer
+  <script src="https://payments.1stflock.com/v1.js" async defer
           integrity="sha384-..." crossorigin="anonymous"></script>
   <flock-donate publishable-key="pk_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"></flock-donate>
   ```
@@ -479,7 +479,8 @@ window).
 | `https://finance.1stflock.com`               | Bookkeeper-facing finance app            |
 | `https://finance.1stflock.com/donations`     | Donations dashboard                      |
 | `https://api.1stflock.com/v1/embed/...`      | Embed API (browser pk + SDK sk + hub)    |
-| `https://embed.1stflock.com/v1.js`           | Versioned embed bundle (CDN)             |
+| `https://payments.1stflock.com/v1.js`        | Versioned embed bundle, live mode (paired with `pk_live_…`) |
+| `https://sandbox.payments.1stflock.com/v1.js` | Versioned embed bundle, sandbox mode (paired with `pk_test_…`) |
 | `https://www.1stflock.com/developers/donations-embed/` | Developer portal (19 docs pages) |
 
 For staging, prefix every host with `staging-` (e.g.
