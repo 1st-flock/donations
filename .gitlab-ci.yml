@@ -336,7 +336,11 @@ test:r2-publish:dry-run:
       - node/donations-embed/node_modules/
     policy: pull
   before_script:
-    - apk add --no-cache git python3 make g++
+    # ``openssl`` is required for the SRI cross-check below (sha384 dgst).
+    # Without it the dry-run failed at the SRI assertion with exit code
+    # 127 ("openssl: not found"). The publish:r2:donations-embed job at
+    # the bottom of this file already installs it on the same image.
+    - apk add --no-cache git python3 make g++ openssl
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
     - pnpm install --frozen-lockfile
