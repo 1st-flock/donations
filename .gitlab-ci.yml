@@ -127,23 +127,7 @@ test:node:
     - apk add --no-cache git python3 make g++
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
-    # The repo-root .npmrc points @1st-flock at the libraries GitLab npm
-    # registry (project 77609479) and references ${GITLAB_NPM_TOKEN}.
-    #
-    # Auth precedence (first non-empty wins):
-    #   1. GITLAB_NPM_TOKEN — operator-set CI variable (preferred, masked
-    #      personal access token with read_api scope on the libraries
-    #      project). Set this in donations project Settings → CI/CD →
-    #      Variables (Masked + Protected = false so MR pipelines work).
-    #   2. CI_JOB_TOKEN — auto-injected, cross-project access only works
-    #      if the libraries project (77609479) has the donations project
-    #      added in Settings → CI/CD → Job Token Permissions allowlist.
-    #      Without that allowlist, the libraries package registry returns
-    #      403 even though the token is valid for the donations project.
-    #
-    # Local dev: export GITLAB_NPM_TOKEN to a personal access token with
-    # read_api scope (same pattern as subscription-management/.npmrc).
-    - export GITLAB_NPM_TOKEN="${GITLAB_NPM_TOKEN:-${CI_JOB_TOKEN}}"
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
     # Build BEFORE typecheck — workspace siblings (e.g. donations-embed-react
@@ -337,7 +321,7 @@ test:r2-publish:dry-run:
     - apk add --no-cache git python3 make g++ openssl
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
-    - export GITLAB_NPM_TOKEN="${GITLAB_NPM_TOKEN:-${CI_JOB_TOKEN}}"
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
     # Reuse the same pre-flight the real job runs. Build the bundle, then
@@ -487,7 +471,7 @@ test:r2-publish:dry-run:
     # "developer forgot to bump" failure class. Idempotent.
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
     - npm install -g pnpm@9
-    - export GITLAB_NPM_TOKEN="${GITLAB_NPM_TOKEN:-${CI_JOB_TOKEN}}"
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
     # Build all workspace packages once up-front in topological order.
     # Several gates need the built dist (repro-build runs `pnpm build`
@@ -572,7 +556,7 @@ security:python:donations-embed:
     # version.
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
     - npm install -g pnpm@9
-    - export GITLAB_NPM_TOKEN="${GITLAB_NPM_TOKEN:-${CI_JOB_TOKEN}}"
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
 
 publish:node:donations-embed:
