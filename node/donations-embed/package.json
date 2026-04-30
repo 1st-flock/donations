@@ -37,8 +37,8 @@
 		"check-drift": "bash codegen/check-drift.sh"
 	},
 	"dependencies": {
-		"@1st-flock/donations": "file:../../../libraries/node/donations",
-		"@1st-flock/payments": "file:../../../libraries/node/payments",
+		"@1st-flock/donations": "^1.1.0",
+		"@1st-flock/payments": "^1.0.3",
 		"@lit/context": "^1.1.6",
 		"@nmipayments/nmi-pay": "^1.0.0",
 		"@nmipayments/nmi-pay-react": "^1.0.0",
