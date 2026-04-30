@@ -1,6 +1,6 @@
 ---
 title: Server SDKs
-description: Server-side SDKs in TypeScript / Node, Python, and Go. Identical surface across all three languages — pick the one that matches your stack.
+description: Server-side SDKs in TypeScript / Node and Python. Identical surface across both languages — pick the one that matches your stack.
 slug: /donations-embed/server-sdks
 nav_order: 4
 category: donations-embed
@@ -10,26 +10,25 @@ related_pages:
   - /donations-embed/getting-started
   - /donations-embed/server-sdks/typescript-node
   - /donations-embed/server-sdks/python
-  - /donations-embed/server-sdks/go
   - /donations-embed/webhooks
 ---
 
 # Server SDKs
 
-The Donations Embed ships server-side SDKs in three languages: **TypeScript / Node**, **Python**, and **Go**. They expose the same surface — list donations, fetch a donation, refund, list recurring schedules, cancel a schedule, fire a synthetic webhook — and a constant-time HMAC-SHA256 webhook signature verifier that is byte-compatible across every SDK.
+The Donations SDK ships server-side SDKs in two languages: **TypeScript / Node** and **Python**. They expose the same surface — list donations, fetch a donation, refund, list recurring schedules, cancel a schedule, fire a synthetic webhook — and a constant-time HMAC-SHA256 webhook signature verifier that is byte-compatible across every SDK.
 
-Pick the language that matches your existing stack. There is no functional reason to prefer one over another; we maintain all three at full parity.
+Pick the language that matches your existing stack. There is no functional reason to prefer one over another; we maintain both at full parity.
 
 ## At a glance
 
-| | TypeScript / Node | Python | Go |
-| --- | --- | --- | --- |
-| Package | `@1st-flock/donations-embed-node` | `onefirstflock-donations-embed` | `gitlab.com/1st-flock/donations/go/donations-embed` |
-| Minimum runtime | Node 18.17 | Python 3.10 | Go 1.22 |
-| Style | Async (native `fetch`) | Async (`httpx`-based) | Synchronous (`net/http`) |
-| Models | Plain typed objects | Pydantic v2 | Plain structs |
-| Runtime dependencies | None | `httpx`, `pydantic` | None |
-| Webhook verifier | Sync, constant-time | Sync + async, constant-time | Sync, constant-time |
+| | TypeScript / Node | Python |
+| --- | --- | --- |
+| Package | `@1st-flock/donations-embed-node` | `onefirstflock-donations-embed` |
+| Minimum runtime | Node 18.17 | Python 3.10 |
+| Style | Async (native `fetch`) | Async (`httpx`-based) |
+| Models | Plain typed objects | Pydantic v2 |
+| Runtime dependencies | None | `httpx`, `pydantic` |
+| Webhook verifier | Sync, constant-time | Sync + async, constant-time |
 
 The webhook verifier in every SDK is byte-compatible with the platform's outbound signer, so a signature produced by the platform verifies under any SDK; a signature produced for testing by one SDK verifies under any other.
 
@@ -85,4 +84,3 @@ Retries do **not** fire on 4xx responses (they are caller errors that re-trying 
 
 - [TypeScript / Node](./server-sdks/typescript-node) — for Node, Bun, Deno (with Node-compat shim), and any other JavaScript-runtime backend.
 - [Python](./server-sdks/python) — for FastAPI, Django, Flask, Starlette, and any other Python web stack. Async-first; integrates naturally with `asyncio` and `anyio`.
-- [Go](./server-sdks/go) — for `net/http`, chi, echo, gin, and any other Go HTTP stack. Synchronous, zero third-party dependencies.
