@@ -423,22 +423,38 @@ describe("FlockDonate — CDN/key cross-mismatch enforcement", () => {
 		errSpy.mockRestore();
 	});
 
-	it("cross-mismatch (live SDK + pk_test_ key) logs an actionable error", () => {
+	// The two cross-mismatch cases are async because the underlying
+	// `<flock-donate>` validates in two passes: connectedCallback runs
+	// synchronously before the React wrapper's ref callback can set
+	// `publishable-key` (so the first pass logs the benign "key required"
+	// warning and returns early), then Lit's updated() lifecycle re-runs
+	// validation on the next microtask once the attribute is set —
+	// THAT pass is the one that surfaces the cross-mismatch error. We
+	// await `updateComplete` to flush that microtask before asserting.
+	it("cross-mismatch (live SDK + pk_test_ key) logs an actionable error", async () => {
 		stubCurrentScript("https://payments.1stflock.com/v1.js");
 		const errSpy = vi
 			.spyOn(console, "error")
 			.mockImplementation(() => undefined);
 		render(<FlockDonate publishableKey="pk_test_xxx" />);
+		const el = findElement() as HTMLElement & {
+			updateComplete: Promise<unknown>;
+		};
+		await el.updateComplete;
 		expectCrossMismatchError(errSpy, /Live SDK cannot use test keys/i);
 		errSpy.mockRestore();
 	});
 
-	it("cross-mismatch (sandbox SDK + pk_live_ key) logs an actionable error", () => {
+	it("cross-mismatch (sandbox SDK + pk_live_ key) logs an actionable error", async () => {
 		stubCurrentScript("https://sandbox.payments.1stflock.com/v1.js");
 		const errSpy = vi
 			.spyOn(console, "error")
 			.mockImplementation(() => undefined);
 		render(<FlockDonate publishableKey="pk_live_xxx" />);
+		const el = findElement() as HTMLElement & {
+			updateComplete: Promise<unknown>;
+		};
+		await el.updateComplete;
 		expectCrossMismatchError(errSpy, /Sandbox SDK cannot use live keys/i);
 		errSpy.mockRestore();
 	});

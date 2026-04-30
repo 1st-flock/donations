@@ -242,6 +242,15 @@ export class FlockDonate extends ReactiveElement {
 	private _embedConfig: EmbedConfig | null = null;
 	private _mounted: MountedFlow | null = null;
 	private _initInFlight: Promise<void> | null = null;
+	/**
+	 * Latches true after the first `updated()` pass runs validation +
+	 * mount. Needed because `changed.has("publishableKey")` is false on
+	 * the first update when no `publishable-key` attribute was supplied
+	 * (the property never transitioned, so Lit doesn't list it as
+	 * changed). The flag guarantees the missing-key warning still fires
+	 * on first render in that case.
+	 */
+	private _initialUpdateRan = false;
 
 	/**
 	 * Light DOM: ReactiveElement's default `createRenderRoot` would
@@ -255,8 +264,21 @@ export class FlockDonate extends ReactiveElement {
 
 	override connectedCallback(): void {
 		super.connectedCallback();
-		this._validatePublishableKey();
-		this._initBackendAndMount();
+		// Detect the CDN-load environment synchronously so callers that
+		// inspect `el.sdkEnvironment` immediately after mounting (e.g.
+		// the React wrapper's tests) see the right value without waiting
+		// on Lit's update cycle. The script URL doesn't change at
+		// runtime, so detecting once here is sufficient.
+		//
+		// Key validation + initial mount intentionally do NOT run here.
+		// Framework wrappers (React, Vue, Svelte) commonly set the
+		// `publishable-key` attribute via a ref/onMount callback that
+		// fires AFTER `connectedCallback` — validating in
+		// `connectedCallback` would surface a misleading "key required"
+		// warning on every initial render. Both run in `updated()`
+		// instead, by which time any wrapper has had a chance to apply
+		// its attributes.
+		this._sdkEnvironment = detectEmbedEnvironment();
 	}
 
 	override disconnectedCallback(): void {
@@ -269,11 +291,16 @@ export class FlockDonate extends ReactiveElement {
 
 	override updated(changed: PropertyValues): void {
 		super.updated(changed);
-		// Re-validate the key on attribute change.
-		if (changed.has("publishableKey") || changed.has("apiBaseUrl")) {
+		const keyOrBaseUrlChanged =
+			changed.has("publishableKey") || changed.has("apiBaseUrl");
+		// First-update OR a key/base-url change ⇒ validate and (re)mount.
+		// The `_initialUpdateRan` latch guarantees we run validation at
+		// least once even when no `publishable-key` was ever supplied
+		// (Lit only lists properties in `changed` when they transition
+		// between values).
+		if (!this._initialUpdateRan || keyOrBaseUrlChanged) {
+			this._initialUpdateRan = true;
 			this._validatePublishableKey();
-			// Key OR base-url changed ⇒ tear down + rebuild backend
-			// client + re-fetch config + remount.
 			if (this._mounted) {
 				this._mounted.unmount();
 				this._mounted = null;
@@ -297,8 +324,14 @@ export class FlockDonate extends ReactiveElement {
 
 	// ---- Init lifecycle ------------------------------------------------
 
+	/**
+	 * Validate the publishable key against the resolved SDK environment.
+	 * Runs from `updated()` (never `connectedCallback`) so that framework
+	 * wrappers which set the attribute via a ref callback don't trip a
+	 * spurious "key required" warning. `_sdkEnvironment` is populated
+	 * earlier in `connectedCallback`, so we don't re-detect here.
+	 */
 	private _validatePublishableKey(): void {
-		this._sdkEnvironment = detectEmbedEnvironment();
 		const key = this.publishableKey;
 		if (!key) {
 			console.error("<flock-donate>: 'publishable-key' attribute is required.");

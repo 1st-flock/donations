@@ -127,19 +127,6 @@ export const FlockDonate = forwardRef<HTMLElement, FlockDonateProps>(
 
 		const setRef = (el: HTMLElement | null): void => {
 			localRef.current = el;
-			if (el) {
-				// Synchronously seed the element's attributes from the
-				// current props BEFORE the browser has a chance to fire
-				// connectedCallback on the custom element. This avoids
-				// the web component's "publishable-key required" warning
-				// that would otherwise log on every initial render.
-				const desired = propsToAttributes(props);
-				previousAttrKeys.current = syncAttributes(
-					el,
-					desired,
-					previousAttrKeys.current,
-				);
-			}
 			if (typeof forwardedRef === "function") {
 				forwardedRef(el);
 			} else if (forwardedRef !== null && forwardedRef !== undefined) {
@@ -147,10 +134,16 @@ export const FlockDonate = forwardRef<HTMLElement, FlockDonateProps>(
 			}
 		};
 
-		// Reconcile DOM attributes after every COMMIT (re-render) so
-		// runtime prop changes propagate. useLayoutEffect runs before
-		// the browser paints, matching the synchronous setAttribute
-		// path so the timing is consistent across mount + update.
+		// Reconcile DOM attributes after every COMMIT (initial mount +
+		// re-renders) so runtime prop changes propagate. useLayoutEffect
+		// fires synchronously after React's ref callbacks but before the
+		// browser paints — comfortably inside the same JS turn as
+		// connectedCallback. The underlying `<flock-donate>` defers its
+		// publishable-key validation + initial mount to its own first
+		// `updated()` microtask, so by the time validation runs, the
+		// attributes set here are already in place. (The element's
+		// connectedCallback only does sync env-detection — no validation
+		// noise on every render.)
 		useLayoutEffect(() => {
 			const el = localRef.current;
 			if (!el) return;

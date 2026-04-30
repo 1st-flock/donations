@@ -71,14 +71,42 @@ try {
 		`${JSON.stringify(sbomPkg, null, 2)}\n`,
 	);
 
-	console.log(`SBOM: generating lockfile in ${tmpRoot}`);
-	execFileSync("npm", ["install", "--package-lock-only", "--omit=dev"], {
-		cwd: tmpRoot,
-		stdio: ["ignore", "inherit", "inherit"],
-		// Clear npm_execpath so we use real npm, not pnpm — cyclonedx-npm
-		// inherits the same env and we want the npm code path consistently.
-		env: { ...process.env, npm_execpath: "" },
+	// Copy the repo's .npmrc into the temp dir so `npm install` can
+	// resolve the `@1st-flock:` scope against the GitLab Packages
+	// registry (the workspace ships two private deps —
+	// `@1st-flock/donations` and `@1st-flock/payments`). The .npmrc
+	// uses `${GITLAB_NPM_TOKEN}` envsubst, which propagates through
+	// `process.env` below; CI sets it from `CI_JOB_TOKEN`, devs set
+	// it from a personal access token. Without this copy, the temp
+	// dir falls back to `registry.npmjs.org` and 404s on the private
+	// scope — even though the parent project resolves them fine.
+	const repoNpmrc = path.join(pkgRoot, "..", "..", ".npmrc");
+	await fs.copyFile(repoNpmrc, path.join(tmpRoot, ".npmrc")).catch((err) => {
+		throw new Error(
+			`SBOM: could not copy ${repoNpmrc} into ${tmpRoot} — npm install would 404 on @1st-flock/* (${err.message})`,
+		);
 	});
+
+	console.log(`SBOM: generating lockfile in ${tmpRoot}`);
+	// `--legacy-peer-deps` mirrors how pnpm (our actual install tool)
+	// resolves the workspace: react-plaid-link@3.6 still declares
+	// react@^16||^17||^18 as a peer dep, but the embed runs on React 19.
+	// pnpm tolerates that via auto-install-peers; npm refuses by default
+	// with ERESOLVE. Without this flag we can't even materialize the
+	// lockfile — the SBOM step is purely a manifest generator, not a real
+	// install, so accepting the legacy peer-dep semantics is the correct
+	// equivalence to the actual published install graph.
+	execFileSync(
+		"npm",
+		["install", "--package-lock-only", "--omit=dev", "--legacy-peer-deps"],
+		{
+			cwd: tmpRoot,
+			stdio: ["ignore", "inherit", "inherit"],
+			// Clear npm_execpath so we use real npm, not pnpm — cyclonedx-npm
+			// inherits the same env and we want the npm code path consistently.
+			env: { ...process.env, npm_execpath: "" },
+		},
+	);
 
 	// 3. Locate cyclonedx-npm (installed as our devDep).
 	const cyclonedxBin = path.join(
