@@ -30,6 +30,7 @@ import {
 	type DonationPageInfo,
 	type PlatformFees,
 	type CreateDonationData,
+	type CreateRecurringDonationData,
 	type FundAllocation,
 	type PaymentMethodType,
 } from "@1st-flock/donations";
@@ -262,24 +263,199 @@ function buildOnCreateDonation(
 			if (!cardToken) {
 				throw new Error("Card confirm missing tokenized payment_token");
 			}
-			payment = { type: "card", card_token: cardToken };
+			const cardMeta = (
+				data as {
+					card_metadata?: { last4?: string; brand?: string; exp_month?: number; exp_year?: number };
+				}
+			).card_metadata;
+			payment = {
+				type: "card",
+				card_token: cardToken,
+				...(cardMeta?.last4 &&
+				cardMeta?.brand &&
+				cardMeta?.exp_month &&
+				cardMeta?.exp_year
+					? {
+							card_metadata: {
+								last4: cardMeta.last4,
+								brand: cardMeta.brand,
+								exp_month: cardMeta.exp_month,
+								exp_year: cardMeta.exp_year,
+							},
+					  }
+					: {}),
+			};
 		}
 
 		// 5. Confirm the session.
 		const confirmed = await backend.confirmSession(sessionRef.id, {
 			donor: {
 				name: donorName,
-				email: isAnonymous ? "" : (data.donor_email ?? ""),
+				// Pass undefined when anonymous so the API treats donor.email
+				// as omitted (matches the optional EmailStr | None schema).
+				email: isAnonymous ? undefined : (data.donor_email ?? undefined),
 			},
 			allocations,
 			frequency: "one_time",
 			cover_fees: data.donor_covered_fees ?? false,
+			is_anonymous: isAnonymous,
 			payment,
 		});
 
 		// Reset session ref so subsequent attempts (e.g. donor declines and
 		// retries) get a fresh session — the embed API enforces one
 		// confirm per session.
+		sessionRef.id = null;
+		return confirmed;
+	};
+}
+
+/**
+ * Build the recurring-donation callback. Same shape as
+ * `buildOnCreateDonation` plus a `recurring_schedule` block in the
+ * confirm payload. The React lib's `interval` field uses the same
+ * lowercase tokens as the embed API's `frequency` enum (`weekly` /
+ * `monthly` / `annual`); no rename needed.
+ *
+ * The first charge fires immediately at confirm time (the embed
+ * sessions endpoint dispatches the initial sale and stores the
+ * recurring schedule in the same transaction). Subsequent charges
+ * happen in the recurring billing worker per the schedule.
+ */
+function buildOnCreateRecurringDonation(
+	backend: BackendClient,
+	config: EmbedConfig,
+	sessionRef: { id: string | null },
+	donorOverrides: { isAnonymous?: boolean } = {},
+): (data: CreateRecurringDonationData) => Promise<unknown> {
+	return async (data) => {
+		if (!sessionRef.id) {
+			const session = await backend.createSession({
+				draft_amount_cents: Math.round((data.amount ?? 0) * 100),
+			});
+			sessionRef.id = session.session_id;
+		}
+		const isAnonymous = data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
+		const donorName = isAnonymous
+			? "Anonymous Donor"
+			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
+					.filter(Boolean)
+					.join(" ") || "Anonymous Donor";
+
+		const totalCents = Math.round((data.amount ?? 0) * 100);
+		const allocations: ConfirmAllocation[] =
+			(data.allocations as FundAllocation[] | undefined)?.length
+				? (data.allocations as FundAllocation[]).map((a) => ({
+						fund_id: a.fund_id,
+						amount_cents:
+							a.allocation_type === "amount"
+								? Math.round(a.value * 100)
+								: Math.round((a.value / 100) * totalCents),
+					}))
+				: [
+						{
+							fund_id:
+								config.funds.find((f) => f.is_default)?.id ??
+								config.funds[0]?.id ??
+								"",
+							amount_cents: totalCents,
+						},
+					];
+
+		const paymentMethodType: PaymentMethodType =
+			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
+				? "ach"
+				: "card";
+
+		let payment: ConfirmInput["payment"];
+		if (paymentMethodType === "ach") {
+			const plaidPublicToken =
+				(data as { plaid_public_token?: string }).plaid_public_token ?? "";
+			const plaidAccountId =
+				(data as { plaid_account_id?: string }).plaid_account_id ?? "";
+			if (!plaidPublicToken || !plaidAccountId) {
+				throw new Error(
+					"Recurring ACH confirm missing plaid_public_token / plaid_account_id",
+				);
+			}
+			payment = {
+				type: "ach",
+				bank_public_token: plaidPublicToken,
+				bank_account_id: plaidAccountId,
+			};
+		} else {
+			const cardToken =
+				typeof data.payment_token === "string" ? data.payment_token : "";
+			if (!cardToken) {
+				throw new Error("Recurring card confirm missing tokenized payment_token");
+			}
+			const cardMeta = (
+				data as {
+					card_metadata?: { last4?: string; brand?: string; exp_month?: number; exp_year?: number };
+				}
+			).card_metadata;
+			if (!cardMeta?.last4 || !cardMeta?.brand || !cardMeta?.exp_month || !cardMeta?.exp_year) {
+				throw new Error(
+					"Recurring card confirm missing card_metadata (last4, brand, exp_month, exp_year). " +
+						"Update @1st-flock/donations to v1.1.3+ to capture the Collect.js lookupData.",
+				);
+			}
+			payment = {
+				type: "card",
+				card_token: cardToken,
+				card_metadata: {
+					last4: cardMeta.last4,
+					brand: cardMeta.brand,
+					exp_month: cardMeta.exp_month,
+					exp_year: cardMeta.exp_year,
+				},
+			};
+		}
+
+		// Recurring interval: the React lib emits `interval` from
+		// `frequencyToInterval()` as one of `"week" | "month" | "year"`.
+		// The embed API expects `frequency` of `"weekly" | "monthly" | "annual"`.
+		// Translate at the seam so neither side has to know about the other.
+		const intervalMap: Record<string, "weekly" | "monthly" | "annual"> = {
+			week: "weekly",
+			weekly: "weekly",
+			month: "monthly",
+			monthly: "monthly",
+			year: "annual",
+			yearly: "annual",
+			annual: "annual",
+		};
+		const rawInterval = (data.interval as string | undefined) ?? "month";
+		const interval: "weekly" | "monthly" | "annual" =
+			intervalMap[rawInterval] ?? "monthly";
+		const startDate = (data.start_date as string | undefined) ??
+			new Date().toISOString().slice(0, 10);
+
+		// Recurring donations cannot be anonymous (no email = no vault key
+		// to charge again next cycle). The DonationFlow UI hides the
+		// recurring tabs when the anonymous toggle is on; this is a
+		// defensive guard for any consumer that bypasses the UI.
+		if (isAnonymous) {
+			throw new Error(
+				"Anonymous donations cannot be recurring. Provide donor.email or set frequency to one-time.",
+			);
+		}
+		const confirmed = await backend.confirmSession(sessionRef.id, {
+			donor: {
+				name: donorName,
+				email: data.donor_email ?? undefined,
+			},
+			allocations,
+			frequency: interval,
+			recurring_schedule: {
+				interval,
+				start_date: startDate,
+			},
+			cover_fees: data.donor_covered_fees ?? false,
+			is_anonymous: false,
+			payment,
+		});
+
 		sessionRef.id = null;
 		return confirmed;
 	};
@@ -308,6 +484,18 @@ export interface MountOptions {
 	 * back to the 1st Flock default when neither is set.
 	 */
 	brandColorOverride?: string | null;
+	/**
+	 * Customer-side fund-picker disable. When true, the fund picker is
+	 * always hidden regardless of how many funds the org returned from
+	 * `/v1/embed/config`. The backend will allocate every donation to
+	 * the org's default fund. Useful for customers whose donor flow
+	 * intentionally bypasses fund choice (e.g. a single-purpose
+	 * landing page for a campaign).
+	 *
+	 * When false (default), the picker shows when the API returns >1
+	 * fund and hides for single-fund orgs.
+	 */
+	disableFundPicker?: boolean;
 }
 
 export interface MountedFlow {
@@ -340,6 +528,12 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 			current.config,
 			current.pageInfoOverrides,
 		);
+		// Customer fund-picker disable: collapse the funds list to empty
+		// so DonationFlow's `> 1` check fails and the picker hides.
+		// Backend allocates to default fund automatically.
+		if (current.disableFundPicker) {
+			pageInfo.funds = [];
+		}
 		const wrapperClass = `flock-donate-root${current.isDark ? " dark" : ""}`;
 		// Brand color resolution order:
 		//   1. Customer-supplied `theme-color` attribute on <flock-donate>
@@ -397,6 +591,11 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 											sessionRef,
 										)}
 										onCreateDonation={buildOnCreateDonation(
+											current.backend,
+											current.config,
+											sessionRef,
+										)}
+										onCreateRecurringDonation={buildOnCreateRecurringDonation(
 											current.backend,
 											current.config,
 											sessionRef,

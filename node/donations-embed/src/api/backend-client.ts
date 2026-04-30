@@ -102,7 +102,14 @@ export interface ConfirmAddress {
 
 export interface ConfirmDonor {
 	name: string;
-	email: string;
+	/**
+	 * Donor email. Optional when ``is_anonymous=true`` on the parent
+	 * ``ConfirmInput``. Required for non-anonymous donations and ALWAYS
+	 * required for recurring (no email = no vault key to charge again
+	 * next cycle; the API rejects this with
+	 * ``anonymous_recurring_not_supported``).
+	 */
+	email?: string;
 	address?: ConfirmAddress | null;
 }
 
@@ -117,9 +124,24 @@ export interface ConfirmRecurringSchedule {
 	start_date: string;
 }
 
+/**
+ * Masked card metadata captured by Collect.js's tokenize callback.
+ * Required for the embed API to short-circuit billing-entry creation when
+ * the same card is already in the donor's NMI customer vault. None of
+ * these fields are PCI-restricted — they're the printed last4, network,
+ * and expiration of the card.
+ */
+export interface ConfirmCardMetadata {
+	last4: string;
+	brand: string;
+	exp_month: number;
+	exp_year: number;
+}
+
 export interface ConfirmCardPayment {
 	type: "card";
 	card_token: string;
+	card_metadata?: ConfirmCardMetadata;
 }
 
 export interface ConfirmAchPayment {
@@ -136,6 +158,12 @@ export interface ConfirmInput {
 	frequency: "one_time" | "weekly" | "monthly" | "annual";
 	recurring_schedule?: ConfirmRecurringSchedule | null;
 	cover_fees?: boolean;
+	/**
+	 * When true, ``donor.email`` may be omitted and the church receives an
+	 * "Anonymous Donor" receipt. Anonymous + recurring is rejected by the
+	 * API (no email = no vault key to charge again next cycle).
+	 */
+	is_anonymous?: boolean;
 	payment: ConfirmPayment;
 }
 
