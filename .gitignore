@@ -29,7 +29,10 @@ Thumbs.db
 .claude/
 
 # --- npm/pnpm publish ---
-.npmrc
+# Keep the committed root .npmrc (registry pointer + env-substituted
+# ${GITLAB_NPM_TOKEN} ref — no secrets in the file). Ignore any
+# per-developer overrides at .npmrc.local.
+.npmrc.local
 
 # --- Test coverage ---
 coverage/
