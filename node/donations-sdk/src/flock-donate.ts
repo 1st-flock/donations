@@ -25,14 +25,13 @@
  * simplest path to identical-to-public-page behavior.
  */
 
-import { ReactiveElement, type PropertyValues } from "lit";
+import { type PropertyValues, ReactiveElement } from "lit";
 import { customElement, property } from "lit/decorators.js";
 
 import { BackendClient, type EmbedConfig } from "./api/backend-client.js";
-import { ensureStylesheetInjected } from "./styles-injector.js";
 import {
-	type ThemeMode,
 	type MountedFlow,
+	type ThemeMode,
 	mountDonationFlow,
 	resolveDarkMode,
 } from "./react-mount.js";
@@ -41,6 +40,7 @@ import {
 	assertKeyMatchesEmbedEnvironment,
 	detectEmbedEnvironment,
 } from "./sdk-environment.js";
+import { ensureStylesheetInjected } from "./styles-injector.js";
 
 // ---------------------------------------------------------------------------
 // Attribute converters
@@ -301,9 +301,7 @@ export class FlockDonate extends ReactiveElement {
 		this._sdkEnvironment = detectEmbedEnvironment();
 		const key = this.publishableKey;
 		if (!key) {
-			console.error(
-				"<flock-donate>: 'publishable-key' attribute is required.",
-			);
+			console.error("<flock-donate>: 'publishable-key' attribute is required.");
 			return;
 		}
 		if (!isValidPublishableKey(key)) {
@@ -328,8 +326,7 @@ export class FlockDonate extends ReactiveElement {
 		if (!this.apiBaseUrl) return PROD_API_BASE_URL;
 		if (isDevOverrideAllowed()) return this.apiBaseUrl;
 		console.warn(
-			`<flock-donate>: apiBaseUrl override (${this.apiBaseUrl}) ignored ` +
-				"on production host; using https://api.1stflock.com.",
+			`<flock-donate>: apiBaseUrl override (${this.apiBaseUrl}) ignored on production host; using https://api.1stflock.com.`,
 		);
 		return PROD_API_BASE_URL;
 	}
@@ -340,16 +337,20 @@ export class FlockDonate extends ReactiveElement {
 		// connectedCallback then immediately updated()).
 		if (this._initInFlight) return;
 		const baseUrl = this._resolveApiBaseUrl();
-		this._backendClient = new BackendClient({
+		const backend = new BackendClient({
 			publishableKey: this.publishableKey,
 			baseUrl,
 		});
-		this._initInFlight = this._loadConfigAndMount().finally(() => {
+		this._backendClient = backend;
+		// Pass `backend` explicitly so `_loadConfigAndMount` doesn't have
+		// to reach into `this._backendClient` and assert non-null — the
+		// caller already proved it's non-null by constructing it.
+		this._initInFlight = this._loadConfigAndMount(backend).finally(() => {
 			this._initInFlight = null;
 		});
 	}
 
-	private async _loadConfigAndMount(): Promise<void> {
+	private async _loadConfigAndMount(backend: BackendClient): Promise<void> {
 		// Inject the bundled Tailwind CSS into document.head exactly once
 		// per page. Cheap, idempotent, no-op on subsequent mounts.
 		ensureStylesheetInjected();
@@ -359,7 +360,7 @@ export class FlockDonate extends ReactiveElement {
 		this._renderLoadingPlaceholder();
 
 		try {
-			const config = await this._backendClient!.getConfig();
+			const config = await backend.getConfig();
 			this._embedConfig = config;
 		} catch (err) {
 			this._renderErrorPlaceholder(
@@ -377,7 +378,7 @@ export class FlockDonate extends ReactiveElement {
 
 		this._mounted = mountDonationFlow({
 			container,
-			backend: this._backendClient!,
+			backend,
 			config: this._embedConfig,
 			isDark: resolveDarkMode(this.theme),
 			returnUrl: this.successUrl,

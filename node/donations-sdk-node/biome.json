@@ -1,7 +1,12 @@
 {
 	"$schema": "https://biomejs.dev/schemas/1.9.0/schema.json",
 	"files": {
-		"ignore": ["dist/**", "node_modules/**", "examples/**"]
+		"ignore": [
+			"dist/**",
+			"node_modules/**",
+			"examples/**",
+			"cross-sdk-fixtures/**"
+		]
 	},
 	"organizeImports": { "enabled": true },
 	"linter": {

@@ -75,7 +75,14 @@
 		"typescript": "^5.0.0",
 		"vitest": "^2.0.0"
 	},
-	"keywords": ["1stflock", "donations", "embed", "web-component", "lit", "react"],
+	"keywords": [
+		"1stflock",
+		"donations",
+		"embed",
+		"web-component",
+		"lit",
+		"react"
+	],
 	"repository": {
 		"type": "git",
 		"url": "https://gitlab.com/1st-flock/donations.git",

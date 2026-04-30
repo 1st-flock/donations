@@ -118,7 +118,9 @@ export default defineConfig([
 		// (Bare `process` references — the few that survive — are
 		// shimmed to a stub via `inject` in shims/process-shim.js.)
 		define: {
-			"process.env.NODE_ENV": JSON.stringify(isProd ? "production" : "development"),
+			"process.env.NODE_ENV": JSON.stringify(
+				isProd ? "production" : "development",
+			),
 		},
 		inject: ["./shims/process-shim.js"],
 	},

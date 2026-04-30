@@ -21,25 +21,25 @@
  *   - onCreateDonation  → BackendClient.createSession() then confirmSession()
  */
 
-import { StrictMode } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-	DonationProvider,
-	DonationFlow,
-	type DonationPageInfo,
-	type PlatformFees,
 	type CreateDonationData,
 	type CreateRecurringDonationData,
+	DonationFlow,
+	type DonationPageInfo,
+	DonationProvider,
 	type FundAllocation,
 	type PaymentMethodType,
+	type PlatformFees,
 } from "@1st-flock/donations";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
+import { type Root, createRoot } from "react-dom/client";
 
 import type {
 	BackendClient,
-	EmbedConfig,
-	ConfirmInput,
 	ConfirmAllocation,
+	ConfirmInput,
+	EmbedConfig,
 } from "./api/backend-client.js";
 
 // ---------------------------------------------------------------------------
@@ -100,13 +100,17 @@ export function embedConfigToDonationPageInfo(
 		allow_recurring_donations: true,
 		minimum_donation: 1,
 		maximum_donation: null,
-		suggested_amounts: config.suggested_amounts_cents.map((c) => Math.round(c / 100)),
+		suggested_amounts: config.suggested_amounts_cents.map((c) =>
+			Math.round(c / 100),
+		),
 		thank_you_message: null,
 		donation_page_message: null,
 		primary_color:
 			(config.theme_json?.primary_color as string | undefined) ??
 			(typeof config.theme === "object" && config.theme !== null
-				? ((config.theme as Record<string, unknown>).primary_color as string | undefined)
+				? ((config.theme as Record<string, unknown>).primary_color as
+						| string
+						| undefined)
 				: undefined) ??
 			null,
 		logo_url: config.organization.logo_url ?? null,
@@ -129,7 +133,9 @@ export function embedConfigToDonationPageInfo(
  * the embed `/v1/embed/config` cache (we already fetched it once on
  * mount; no need to round-trip again).
  */
-function buildGetPlatformFees(config: EmbedConfig): () => Promise<PlatformFees> {
+function buildGetPlatformFees(
+	config: EmbedConfig,
+): () => Promise<PlatformFees> {
 	return async () => ({
 		// `useFeeCalculation` treats `*_fee_percent` as PERCENT (e.g. 2.9
 		// for 2.9%) and divides by 100 internally; the embed API returns
@@ -203,7 +209,8 @@ function buildOnCreateDonation(
 		// 2. Build the donor block. Anonymous donors get a placeholder name
 		//    and a null email; the embed API treats these the same as the
 		//    public-donate path's anonymous flow.
-		const isAnonymous = data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
+		const isAnonymous =
+			data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
 		const donorName = isAnonymous
 			? "Anonymous Donor"
 			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
@@ -214,24 +221,25 @@ function buildOnCreateDonation(
 		//    drop the whole amount on the default fund (or the first fund
 		//    if no default exists).
 		const totalCents = Math.round((data.amount ?? 0) * 100);
-		const allocations: ConfirmAllocation[] =
-			(data.allocations as FundAllocation[] | undefined)?.length
-				? (data.allocations as FundAllocation[]).map((a) => ({
-						fund_id: a.fund_id,
-						amount_cents:
-							a.allocation_type === "amount"
-								? Math.round(a.value * 100)
-								: Math.round((a.value / 100) * totalCents),
-					}))
-				: [
-						{
-							fund_id:
-								config.funds.find((f) => f.is_default)?.id ??
-								config.funds[0]?.id ??
-								"",
-							amount_cents: totalCents,
-						},
-					];
+		const allocations: ConfirmAllocation[] = (
+			data.allocations as FundAllocation[] | undefined
+		)?.length
+			? (data.allocations as FundAllocation[]).map((a) => ({
+					fund_id: a.fund_id,
+					amount_cents:
+						a.allocation_type === "amount"
+							? Math.round(a.value * 100)
+							: Math.round((a.value / 100) * totalCents),
+				}))
+			: [
+					{
+						fund_id:
+							config.funds.find((f) => f.is_default)?.id ??
+							config.funds[0]?.id ??
+							"",
+						amount_cents: totalCents,
+					},
+				];
 
 		// 4. Payment block. ACH path is identifiable by the presence of
 		//    plaid_public_token in the payload; everything else goes
@@ -265,7 +273,12 @@ function buildOnCreateDonation(
 			}
 			const cardMeta = (
 				data as {
-					card_metadata?: { last4?: string; brand?: string; exp_month?: number; exp_year?: number };
+					card_metadata?: {
+						last4?: string;
+						brand?: string;
+						exp_month?: number;
+						exp_year?: number;
+					};
 				}
 			).card_metadata;
 			payment = {
@@ -282,7 +295,7 @@ function buildOnCreateDonation(
 								exp_month: cardMeta.exp_month,
 								exp_year: cardMeta.exp_year,
 							},
-					  }
+						}
 					: {}),
 			};
 		}
@@ -335,7 +348,8 @@ function buildOnCreateRecurringDonation(
 			});
 			sessionRef.id = session.session_id;
 		}
-		const isAnonymous = data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
+		const isAnonymous =
+			data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
 		const donorName = isAnonymous
 			? "Anonymous Donor"
 			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
@@ -343,24 +357,25 @@ function buildOnCreateRecurringDonation(
 					.join(" ") || "Anonymous Donor";
 
 		const totalCents = Math.round((data.amount ?? 0) * 100);
-		const allocations: ConfirmAllocation[] =
-			(data.allocations as FundAllocation[] | undefined)?.length
-				? (data.allocations as FundAllocation[]).map((a) => ({
-						fund_id: a.fund_id,
-						amount_cents:
-							a.allocation_type === "amount"
-								? Math.round(a.value * 100)
-								: Math.round((a.value / 100) * totalCents),
-					}))
-				: [
-						{
-							fund_id:
-								config.funds.find((f) => f.is_default)?.id ??
-								config.funds[0]?.id ??
-								"",
-							amount_cents: totalCents,
-						},
-					];
+		const allocations: ConfirmAllocation[] = (
+			data.allocations as FundAllocation[] | undefined
+		)?.length
+			? (data.allocations as FundAllocation[]).map((a) => ({
+					fund_id: a.fund_id,
+					amount_cents:
+						a.allocation_type === "amount"
+							? Math.round(a.value * 100)
+							: Math.round((a.value / 100) * totalCents),
+				}))
+			: [
+					{
+						fund_id:
+							config.funds.find((f) => f.is_default)?.id ??
+							config.funds[0]?.id ??
+							"",
+						amount_cents: totalCents,
+					},
+				];
 
 		const paymentMethodType: PaymentMethodType =
 			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
@@ -387,14 +402,26 @@ function buildOnCreateRecurringDonation(
 			const cardToken =
 				typeof data.payment_token === "string" ? data.payment_token : "";
 			if (!cardToken) {
-				throw new Error("Recurring card confirm missing tokenized payment_token");
+				throw new Error(
+					"Recurring card confirm missing tokenized payment_token",
+				);
 			}
 			const cardMeta = (
 				data as {
-					card_metadata?: { last4?: string; brand?: string; exp_month?: number; exp_year?: number };
+					card_metadata?: {
+						last4?: string;
+						brand?: string;
+						exp_month?: number;
+						exp_year?: number;
+					};
 				}
 			).card_metadata;
-			if (!cardMeta?.last4 || !cardMeta?.brand || !cardMeta?.exp_month || !cardMeta?.exp_year) {
+			if (
+				!cardMeta?.last4 ||
+				!cardMeta?.brand ||
+				!cardMeta?.exp_month ||
+				!cardMeta?.exp_year
+			) {
 				throw new Error(
 					"Recurring card confirm missing card_metadata (last4, brand, exp_month, exp_year). " +
 						"Update @1st-flock/donations to v1.1.3+ to capture the Collect.js lookupData.",
@@ -428,7 +455,8 @@ function buildOnCreateRecurringDonation(
 		const rawInterval = (data.interval as string | undefined) ?? "month";
 		const interval: "weekly" | "monthly" | "annual" =
 			intervalMap[rawInterval] ?? "monthly";
-		const startDate = (data.start_date as string | undefined) ??
+		const startDate =
+			(data.start_date as string | undefined) ??
 			new Date().toISOString().slice(0, 10);
 
 		// Recurring donations cannot be anonymous (no email = no vault key
@@ -616,9 +644,9 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 	}
 
 	function contrastForeground(hex: string): string {
-		const r = parseInt(hex.slice(1, 3), 16) / 255;
-		const g = parseInt(hex.slice(3, 5), 16) / 255;
-		const b = parseInt(hex.slice(5, 7), 16) / 255;
+		const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+		const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+		const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
 		const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 		return luminance > 0.5 ? "#000000" : "#ffffff";
 	}
