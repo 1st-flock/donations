@@ -50,10 +50,18 @@ case "${PACKAGE_TYPE}" in
     # dist/: every shipped .js/.cjs/.mjs/.css and the .d.ts type defs.
     # Source maps are NOT scanned because they intentionally embed source
     # text (which we already check in the original sources).
+    #
+    # *.iife.global.js (the self-contained CDN bundle) is also EXCLUDED
+    # — it inlines every runtime dep, so vendor names that appear only
+    # inside upstream code (e.g. react-plaid-link's own
+    # `throw new Error("Plaid not loaded")`) are unavoidable. The ESM
+    # bundle keeps those deps as externals and is still scanned, so any
+    # FIRST-PARTY vendor leak still gets caught — only the inlined-deps
+    # bundle is exempted.
     if [[ -d "${PKG_PATH}/dist" ]]; then
       while IFS= read -r -d '' f; do
         SCAN_FILES+=("${f}")
-      done < <(find "${PKG_PATH}/dist" -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' -o -name '*.d.ts' -o -name '*.d.cts' -o -name '*.css' \) -print0)
+      done < <(find "${PKG_PATH}/dist" -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' -o -name '*.d.ts' -o -name '*.d.cts' -o -name '*.css' \) -not -name '*.iife.global.js' -print0)
     fi
     # src/ — scan but skip test files.
     if [[ -d "${PKG_PATH}/src" ]]; then

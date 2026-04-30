@@ -140,25 +140,27 @@ Two GitLab jobs in `donations/.gitlab-ci.yml`:
 
   **One-time operator setup** for `smoke:e2e:full`:
 
-  1. **CI/CD variables** — Settings → CI/CD → Variables, add as Masked +
-     Protected. The job's pre-flight check fails fast with a clear list if
-     any are missing. All values MUST be SANDBOX:
+  1. **`AWS_ROLE_ARN` CI/CD variable** — Settings → CI/CD → Variables,
+     add as Masked + Protected. Value:
+     `arn:aws:iam::<account-id>:role/ci-cd/gitlab-ci-ecs-deployer`
+     (the OIDC-trusted role defined in `infrastructure/src/iam.tf`).
+     The job assumes this role via GitLab OIDC, then pulls the
+     `nmi/credentials-dev` and `plaid/credentials-dev` secrets from
+     AWS Secrets Manager (defined in `infrastructure/src/secrets.tf`)
+     and re-shapes their JSON keys into the env-var names the
+     orchestrator expects. See `.env.example` for the JSON-key →
+     env-var mapping.
 
-     - `NMI_PARTNER_API_KEY`
-     - `NMI_MERCHANT_SECURITY_KEY`
-     - `NMI_SIGNUP_CLIENT_ID`
-     - `NMI_SIGNUP_CLIENT_SECRET`
-     - `NMI_WEBHOOK_SECRET`
-     - `NMI_MERCHANT_PUBLIC_KEY`
-     - `PLAID_CLIENT_ID`
-     - `PLAID_SECRET`
+  2. **Infrastructure prerequisite** — the role's inline policy
+     (`gitlab_ci_ecs` in `infrastructure/src/iam.tf`) must additionally
+     grant `secretsmanager:GetSecretValue` and `secretsmanager:DescribeSecret`
+     on the two sandbox secret ARNs. Without that grant the secrets-fetch
+     step 403s. Apply via a separate PR in the infrastructure repo.
 
-     See `smoke/.env.example` for descriptions.
-
-  2. **(Optional)** Add a CI/CD schedule. Settings → CI/CD → Schedules →
+  3. **(Optional)** Add a CI/CD schedule. Settings → CI/CD → Schedules →
      New schedule. Recommended cron: `0 7 * * *` UTC (03:00 ET nightly).
 
-  3. **(After verifying)** Once one full passing run is observed on `main`,
+  4. **(After verifying)** Once one full passing run is observed on `main`,
      drop `allow_failure: true` from `smoke:e2e:full`'s rules to make this
      a hard gate.
 

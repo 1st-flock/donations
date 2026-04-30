@@ -71,6 +71,22 @@
 # All four secrets are documented operator-side in
 # docs/operators/CI-VARIABLES.md.
 
+# ===========================================================================
+# Shared pipeline includes
+# ===========================================================================
+# Pulls in the shared `.aws-auth` template (a hidden job, prefix `.`) that
+# runs in before_script: installs aws-cli + jq, then assumes AWS_ROLE_ARN
+# via GitLab OIDC (sts:AssumeRoleWithWebIdentity), and exports
+# AWS_ACCESS_KEY_ID / SECRET / SESSION_TOKEN. Jobs opt in via
+# `extends: .aws-auth` plus `!reference [.aws-auth, before_script]` to
+# splice the auth steps into a custom before_script. Currently used only
+# by smoke:e2e:full to fetch NMI + Plaid sandbox creds from Secrets
+# Manager.
+include:
+  - project: 1st-flock/pipelines
+    ref: main
+    file: aws_auth.yml
+
 stages:
   - test
   - security
@@ -148,7 +164,7 @@ test:node:
     - <<: *tag_release
 
 # Python — uv-managed venv, ruff + pytest.
-# All install + test steps run in `script` so the `cd python/donations-sdk`
+# All install + test steps run in `script` so the `cd python/donations-embed`
 # persists. GitLab runs `before_script` and `script` in separate shell
 # sessions and cwd resets between them.
 test:python:
@@ -164,7 +180,7 @@ test:python:
     - apk add --no-cache git curl bash
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    - cd python/donations-sdk
+    - cd python/donations-embed
     - uv venv
     - uv pip install -e ".[dev]"
     - source .venv/bin/activate
@@ -210,18 +226,28 @@ test:python:
 # on the unimplemented endpoint.
 #
 # Operator setup (one-time):
-#   1. Add a CI/CD schedule. Settings → CI/CD → Schedules → New schedule.
-#      Recommended cron: `0 7 * * *` (07:00 UTC = 03:00 ET; nightly).
-#   2. Add the NMI + Plaid SANDBOX credentials as Masked + Protected
-#      CI/CD variables (Settings → CI/CD → Variables). The pre-flight
-#      check in smoke:e2e:full's before_script lists every name and exits
-#      with an actionable message if anything is missing. See
-#      smoke/.env.example for descriptions. Use SANDBOX values only —
-#      the smoke harness's guards refuse to run against production.
+#   1. Add `AWS_ROLE_ARN` as a Masked + Protected CI/CD variable. Value:
+#      `arn:aws:iam::<account-id>:role/ci-cd/gitlab-ci-ecs-deployer`
+#      (the role defined in infrastructure/src/iam.tf — already trusts
+#      every 1st-flock/* project via GitLab OIDC). The role's inline
+#      policy must additionally grant `secretsmanager:GetSecretValue`
+#      and `secretsmanager:DescribeSecret` on the two sandbox secrets
+#      `nmi/credentials-dev*` and `plaid/credentials-dev*` — see the
+#      separate infrastructure PR that adds the policy statement.
+#      Without that grant the smoke job's secrets-fetch will 403.
+#   2. Add a CI/CD schedule. Settings → CI/CD → Schedules → New
+#      schedule. Recommended cron: `0 7 * * *` (07:00 UTC = 03:00 ET).
 #   3. After one full passing run is observed on main, drop
-#      `allow_failure: true` from smoke:e2e:full's rules to make this a
-#      hard gate. Until then it's allow_failure so a missing-cred or
+#      `allow_failure: true` from smoke:e2e:full's rules to make this
+#      a hard gate. Until then it's allow_failure so a missing-grant or
 #      transient-runner issue doesn't block publish.
+#
+# The NMI + Plaid sandbox creds are pulled at runtime from AWS Secrets
+# Manager (`nmi/credentials-dev` + `plaid/credentials-dev`, defined in
+# infrastructure/src/secrets.tf) via GitLab OIDC → STS AssumeRole →
+# `aws secretsmanager get-secret-value`. They are NOT GitLab CI/CD
+# variables — there's a single source of truth in AWS that main-api,
+# the smoke job, and any future consumer all read.
 
 smoke:e2e:structural:
   stage: test
@@ -268,6 +294,11 @@ smoke:e2e:structural:
 
 smoke:e2e:full:
   stage: test
+  # `extends: .aws-auth` (from include: pipelines/aws_auth.yml) gives us
+  # `id_tokens.AWS_ID_TOKEN` for OIDC. The shared template's before_script
+  # is spliced into ours via !reference below — putting the AWS auth
+  # steps in the right position relative to apt-deps + secrets-fetch.
+  extends: .aws-auth
   image: mcr.microsoft.com/playwright:v1.49.0-noble
   needs: []
   cache:
@@ -310,65 +341,107 @@ smoke:e2e:full:
     NMI_PARTNER_API_URL: "https://sandbox.nmi.com"
     # Sandbox Plaid env. Operators may override via CI/CD variables.
     PLAID_ENV: "sandbox"
+    # Region the sandbox secrets live in. Override via CI/CD variable if
+    # the secrets ever migrate.
+    AWS_REGION: us-east-1
+    # Secrets Manager IDs for the sandbox creds the orchestrator needs.
+    # Defined in infrastructure/src/secrets.tf as
+    # `nmi/credentials-${each.key}` + `plaid/credentials-${each.key}` —
+    # we read the dev tier (sandbox NMI + Plaid sandbox).
+    NMI_SECRET_ID: nmi/credentials-dev
+    PLAID_SECRET_ID: plaid/credentials-dev
   before_script:
-    # 0. Pre-flight: every NMI/Plaid sandbox cred the orchestrator needs
-    #    must be present. Failing here with a clear list saves the
-    #    operator from chasing a confusing "401 from sandbox.nmi.com"
-    #    later in the orchestrator boot.
+    # 1. System deps the playwright image is missing. `awscli` + `jq` are
+    #    required by the .aws-auth template's before_script — preinstall
+    #    here so its installer detects them and skips its apk/yum/dnf
+    #    branches (which would error on apt-only Ubuntu).
+    - apt-get update && apt-get install -y --no-install-recommends git curl postgresql-client ca-certificates awscli jq
+    # 2. Splice in the shared .aws-auth before_script — assumes
+    #    AWS_ROLE_ARN via GitLab OIDC and exports
+    #    AWS_ACCESS_KEY_ID / SECRET / SESSION_TOKEN.
+    - !reference [.aws-auth, before_script]
+    # 3. Pull the NMI + Plaid sandbox creds from Secrets Manager and
+    #    re-shape them into the env-var names the orchestrator expects
+    #    (per the JSON keys defined in infrastructure/src/secrets.tf).
+    - |
+      echo "[smoke] fetching ${NMI_SECRET_ID} from Secrets Manager"
+      nmi_json=$(aws secretsmanager get-secret-value \
+        --region "${AWS_REGION}" \
+        --secret-id "${NMI_SECRET_ID}" \
+        --query SecretString --output text)
+      export NMI_PARTNER_API_KEY=$(echo "$nmi_json" | jq -r '.partner_api_key')
+      export NMI_MERCHANT_SECURITY_KEY=$(echo "$nmi_json" | jq -r '.merchant_security_key')
+      export NMI_MERCHANT_PUBLIC_KEY=$(echo "$nmi_json" | jq -r '.merchant_public_key')
+      export NMI_WEBHOOK_SECRET=$(echo "$nmi_json" | jq -r '.webhook_secret')
+      export NMI_SIGNUP_CLIENT_ID=$(echo "$nmi_json" | jq -r '.signup_client_id')
+      export NMI_SIGNUP_CLIENT_SECRET=$(echo "$nmi_json" | jq -r '.signup_client_secret')
+      echo "[smoke] fetching ${PLAID_SECRET_ID} from Secrets Manager"
+      plaid_json=$(aws secretsmanager get-secret-value \
+        --region "${AWS_REGION}" \
+        --secret-id "${PLAID_SECRET_ID}" \
+        --query SecretString --output text)
+      export PLAID_CLIENT_ID=$(echo "$plaid_json" | jq -r '.client_id')
+      export PLAID_SECRET=$(echo "$plaid_json" | jq -r '.secret')
+    # 4. Defense-in-depth: re-validate every required var landed.
+    #    A missing key in the JSON would surface as the literal string
+    #    "null" from `jq -r`; treat that as missing too.
     - |
       required="NMI_PARTNER_API_KEY NMI_MERCHANT_SECURITY_KEY NMI_SIGNUP_CLIENT_ID NMI_SIGNUP_CLIENT_SECRET NMI_WEBHOOK_SECRET NMI_MERCHANT_PUBLIC_KEY PLAID_CLIENT_ID PLAID_SECRET"
       missing=""
       for v in $required; do
-        if [ -z "${!v:-}" ]; then
+        val="${!v:-}"
+        if [ -z "$val" ] || [ "$val" = "null" ]; then
           missing="$missing $v"
         fi
       done
       if [ -n "$missing" ]; then
-        echo "[smoke] FAIL: required CI/CD variables not set:$missing" >&2
-        echo "[smoke]       Add them in Settings → CI/CD → Variables" >&2
-        echo "[smoke]       (Masked + Protected, sandbox values only)." >&2
-        echo "[smoke]       See smoke/.env.example for descriptions." >&2
+        echo "[smoke] FAIL: secrets fetch left these vars unset/null:$missing" >&2
+        echo "[smoke]       Check ${NMI_SECRET_ID} + ${PLAID_SECRET_ID} contents in AWS Secrets Manager." >&2
+        echo "[smoke]       Expected JSON keys per infrastructure/src/secrets.tf." >&2
         exit 2
       fi
-    # 1. System deps the playwright image is missing.
-    - apt-get update && apt-get install -y --no-install-recommends git curl postgresql-client ca-certificates
-    # 2. Install uv (Python package manager). uv pulls Python 3.14 itself
+    # 5. Install uv (Python package manager). uv pulls Python 3.14 itself
     #    on first use per main-api's pyproject.toml requires-python pin.
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    # 3. Clone main-api at its default branch via the per-pipeline
+    # 6. Clone main-api at its default branch via the per-pipeline
     #    `gitlab-ci-token` user. CI_JOB_TOKEN auto-authorizes pulls from
     #    any project the runner's group can read.
     - git clone --depth=1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/1st-flock/main-api.git" "${MAIN_API_REPO}"
-    # 4. Install main-api deps + apply schema migrations. uv sync uses
+    # 7. Install main-api deps + apply schema migrations. uv sync uses
     #    the committed lockfile so the dep set is deterministic.
     - cd "${MAIN_API_REPO}"
     - uv sync --frozen
-    # 5. Wait for the postgres service container to accept connections.
+    # 8. Wait for the postgres service container to accept connections.
     - |
       until pg_isready -h "${DB_ENDPOINT}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}"; do
         echo "[smoke] waiting for postgres at ${DB_ENDPOINT}:${DB_PORT}..."
         sleep 1
       done
       echo "[smoke] postgres ready"
-    # 6. Apply main-api migrations. Alembic reads the connection URL from
+    # 9. Apply main-api migrations. Alembic reads the connection URL from
     #    main-api's Settings (which reads DB_* env vars set above).
     - uv run alembic upgrade head
-    # 7. Hand back to the smoke suite.
+    # 10. Hand back to the smoke suite.
     - cd "${CI_PROJECT_DIR}/smoke"
     - npm install --no-audit --no-fund
   script:
     - npx playwright test
+  # GitLab can only upload artifacts from inside CI_PROJECT_DIR, so copy the
+  # orchestrator's /tmp/ outputs into a project-relative dir before exit.
+  # `when: always` runs even when the script fails — those files are exactly
+  # what we need for post-mortem.
+  after_script:
+    - mkdir -p smoke/_run-artifacts
+    - cp /tmp/donations-smoke-orchestrator.log smoke/_run-artifacts/ 2>/dev/null || true
+    - cp /tmp/donations-smoke-sandbox.json    smoke/_run-artifacts/ 2>/dev/null || true
+    - cp /tmp/donations-smoke-sink.jsonl      smoke/_run-artifacts/ 2>/dev/null || true
   artifacts:
     when: always
     paths:
       - smoke/playwright-report/
       - smoke/test-results/
-      # Orchestrator + descriptor + webhook-sink artifacts make
-      # post-mortem debugging tractable when the run fails on the runner.
-      - /tmp/donations-smoke-orchestrator.log
-      - /tmp/donations-smoke-sandbox.json
-      - /tmp/donations-smoke-sink.jsonl
+      - smoke/_run-artifacts/
     expire_in: 30 days
   rules:
     # Auto-run on every MR + main push + schedule + manual trigger.
@@ -566,7 +639,16 @@ test:r2-publish:dry-run:
     # version indefinitely; the tag pipeline writes the new version
     # in-place before any gate or build runs. Eliminates the entire
     # "developer forgot to bump" failure class. Idempotent.
-    - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
+    # The naive `test … && bash bump.sh || echo …` form silently swallowed
+    # bump failures (sed errors on missing manifest paths) and reported the
+    # MISLEADING "no CI_COMMIT_TAG" message. Use an explicit if/then/else so
+    # bump errors propagate as job failures and surface the real cause.
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+      else
+        echo "[bump] no CI_COMMIT_TAG, skipping"
+      fi
     - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
@@ -625,10 +707,19 @@ security:python:donations-sdk:
       curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
         | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     # Auto-bump manifest from tag (see .security_node_base for rationale).
-    - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
-    - cd python/donations-sdk && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
+    # The naive `test … && bash bump.sh || echo …` form silently swallowed
+    # bump failures (sed errors on missing manifest paths) and reported the
+    # MISLEADING "no CI_COMMIT_TAG" message. Use an explicit if/then/else so
+    # bump errors propagate as job failures and surface the real cause.
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+      else
+        echo "[bump] no CI_COMMIT_TAG, skipping"
+      fi
+    - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
-    - bash ci/security-gates.sh python/donations-sdk
+    - bash ci/security-gates.sh python/donations-embed
   rules:
     - <<: *tag_release
 
@@ -651,7 +742,16 @@ security:python:donations-sdk:
     # never has to remember to bump a manifest before tagging — main
     # can keep manifests at the LAST released version. Tag IS the
     # version.
-    - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
+    # The naive `test … && bash bump.sh || echo …` form silently swallowed
+    # bump failures (sed errors on missing manifest paths) and reported the
+    # MISLEADING "no CI_COMMIT_TAG" message. Use an explicit if/then/else so
+    # bump errors propagate as job failures and surface the real cause.
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+      else
+        echo "[bump] no CI_COMMIT_TAG, skipping"
+      fi
     - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
@@ -878,10 +978,19 @@ publish:python:donations-sdk:
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
     # Auto-bump pyproject.toml from tag (see .publish_node_base).
-    - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
+    # The naive `test … && bash bump.sh || echo …` form silently swallowed
+    # bump failures (sed errors on missing manifest paths) and reported the
+    # MISLEADING "no CI_COMMIT_TAG" message. Use an explicit if/then/else so
+    # bump errors propagate as job failures and surface the real cause.
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+      else
+        echo "[bump] no CI_COMMIT_TAG, skipping"
+      fi
     - python3 -m pip install --upgrade build twine
   script:
-    - cd python/donations-sdk
+    - cd python/donations-embed
     - python3 -m build
     # TWINE_USERNAME is the literal string `__token__` for PyPI tokens;
     # TWINE_PASSWORD is the actual PYPI_TOKEN CI variable. Both come

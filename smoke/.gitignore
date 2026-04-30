@@ -4,3 +4,4 @@ test-results/
 playwright/.cache/
 .env
 *.log
+_run-artifacts/

@@ -9,10 +9,14 @@
 # `1.2.0-rc.1`.
 #
 # Writes the version into:
-#   - node/donations-embed/package.json
-#   - node/donations-embed-node/package.json
-#   - node/donations-embed-react/package.json
+#   - node/donations-sdk/package.json
+#   - node/donations-sdk-node/package.json
+#   - node/donations-sdk-react/package.json
 #   - python/donations-embed/pyproject.toml
+#
+# (The node directories were renamed donations-embed* → donations-sdk*
+# in c2052df; the python package kept the original donations-embed name.
+# This script tracks the on-disk layout, not the npm package names.)
 #
 # Go SDK has no manifest version (the tag IS the version) — no-op.
 #
@@ -74,9 +78,9 @@ bump_pyproject() {
 
 echo "bump-version-from-tag: writing version=${VERSION} into every manifest"
 
-bump_npm "${REPO_ROOT}/node/donations-embed/package.json"
-bump_npm "${REPO_ROOT}/node/donations-embed-node/package.json"
-bump_npm "${REPO_ROOT}/node/donations-embed-react/package.json"
+bump_npm "${REPO_ROOT}/node/donations-sdk/package.json"
+bump_npm "${REPO_ROOT}/node/donations-sdk-node/package.json"
+bump_npm "${REPO_ROOT}/node/donations-sdk-react/package.json"
 bump_pyproject "${REPO_ROOT}/python/donations-embed/pyproject.toml"
 
 echo "bump-version-from-tag: done"
