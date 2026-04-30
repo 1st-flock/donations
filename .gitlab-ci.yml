@@ -128,14 +128,22 @@ test:node:
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
     # The repo-root .npmrc points @1st-flock at the libraries GitLab npm
-    # registry and references ${GITLAB_NPM_TOKEN}. Local dev sets that env
-    # to a personal access token; in CI we wire it up to CI_JOB_TOKEN
-    # (auto-injected). The libraries project (77609479) has
-    # `ci_job_token_scope_enabled=false`, which preserves legacy
-    # cross-project read access — so this token successfully reads the
-    # @1st-flock/{donations,payments} tarballs from the libraries package
-    # registry.
-    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+    # registry (project 77609479) and references ${GITLAB_NPM_TOKEN}.
+    #
+    # Auth precedence (first non-empty wins):
+    #   1. GITLAB_NPM_TOKEN — operator-set CI variable (preferred, masked
+    #      personal access token with read_api scope on the libraries
+    #      project). Set this in donations project Settings → CI/CD →
+    #      Variables (Masked + Protected = false so MR pipelines work).
+    #   2. CI_JOB_TOKEN — auto-injected, cross-project access only works
+    #      if the libraries project (77609479) has the donations project
+    #      added in Settings → CI/CD → Job Token Permissions allowlist.
+    #      Without that allowlist, the libraries package registry returns
+    #      403 even though the token is valid for the donations project.
+    #
+    # Local dev: export GITLAB_NPM_TOKEN to a personal access token with
+    # read_api scope (same pattern as subscription-management/.npmrc).
+    - export GITLAB_NPM_TOKEN="${GITLAB_NPM_TOKEN:-${CI_JOB_TOKEN}}"
     - pnpm install --frozen-lockfile
   script:
     # Build BEFORE typecheck — workspace siblings (e.g. donations-embed-react
