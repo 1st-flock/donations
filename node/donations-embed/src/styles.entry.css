@@ -6,6 +6,11 @@
 @source "../../../../libraries/node/payments/dist/**/*.js";
 @source "../src/**/*.{ts,tsx}";
 
+/*
+ * Light tokens. The defaults match shadcn/ui slate-style neutrals so
+ * customer pages with no theme of their own get a friendly, modern
+ * look that mirrors what the public donate page paints.
+ */
 @theme {
   --color-background: oklch(1 0 0);
   --color-foreground: oklch(0.145 0 0);
@@ -28,24 +33,32 @@
   --color-ring: oklch(0.708 0 0);
 }
 
+/*
+ * Dark tokens. Bumped contrast vs the prior pass — card surface lifts
+ * to oklch(0.215 …) so it separates from the page-level black, borders
+ * lift to ~0.32 so input edges stay visible against the card without
+ * looking white-on-black, and muted-foreground lifts to 0.78 so labels
+ * are comfortably readable.
+ */
 .flock-donate-root.dark {
-  --color-background: oklch(0.145 0 0);
+  --color-background: oklch(0.16 0 0);
   --color-foreground: oklch(0.985 0 0);
-  --color-card: oklch(0.205 0 0);
+  --color-card: oklch(0.215 0 0);
   --color-card-foreground: oklch(0.985 0 0);
-  --color-popover: oklch(0.205 0 0);
+  --color-popover: oklch(0.215 0 0);
   --color-popover-foreground: oklch(0.985 0 0);
+  /* Primary stays the brand color (set as inline var override per-mount) */
   --color-primary: oklch(0.985 0 0);
   --color-primary-foreground: oklch(0.205 0 0);
-  --color-secondary: oklch(0.269 0 0);
+  --color-secondary: oklch(0.27 0 0);
   --color-secondary-foreground: oklch(0.985 0 0);
-  --color-muted: oklch(0.269 0 0);
-  --color-muted-foreground: oklch(0.708 0 0);
-  --color-accent: oklch(0.269 0 0);
+  --color-muted: oklch(0.27 0 0);
+  --color-muted-foreground: oklch(0.78 0 0);
+  --color-accent: oklch(0.3 0 0);
   --color-accent-foreground: oklch(0.985 0 0);
-  --color-border: oklch(0.269 0 0);
-  --color-input: oklch(0.269 0 0);
-  --color-ring: oklch(0.439 0 0);
+  --color-border: oklch(0.32 0 0);
+  --color-input: oklch(0.32 0 0);
+  --color-ring: oklch(0.55 0 0);
 }
 
 .flock-donate-root {
@@ -56,5 +69,4 @@
     sans-serif;
   color: var(--color-foreground);
   background: var(--color-background);
-  border-radius: 12px;
 }

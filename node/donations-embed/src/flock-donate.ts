@@ -275,6 +275,10 @@ export class FlockDonate extends LitElement {
 		if (changed.has("themeColor") && this._mounted) {
 			this._mounted.update({ brandColorOverride: this.themeColor ?? null });
 		}
+		// Fund-picker disable change ⇒ push to the React tree.
+		if (changed.has("funds") && this._mounted) {
+			this._mounted.update({ disableFundPicker: this.funds === "" });
+		}
 	}
 
 	// ---- Init lifecycle ------------------------------------------------
@@ -364,6 +368,15 @@ export class FlockDonate extends LitElement {
 			isDark: resolveDarkMode(this.theme),
 			returnUrl: this.successUrl,
 			brandColorOverride: this.themeColor ?? null,
+			// `funds=""` on the HTML element means "customer disables
+			// fund picking even if the org has multiple funds." The
+			// existing `funds` attribute (per spec) accepts:
+			//   - absent (null)  → use API default behavior (show if >1)
+			//   - "" (empty)     → explicit disable
+			//   - "a,b,c"        → restrict to listed fund IDs
+			// For now we only honor the disable case; restriction by
+			// fund-id list is a future enhancement.
+			disableFundPicker: this.funds === "",
 		});
 	}
 
