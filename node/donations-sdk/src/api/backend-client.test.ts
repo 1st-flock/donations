@@ -64,12 +64,18 @@ describe("BackendClient — request shape", () => {
 		expect(String(url)).toBe("https://api.example.com/v1/embed/config");
 	});
 
-	it("sends Authorization: Bearer <pk>", async () => {
+	it("sends X-Flock-Pk: <pk> for browser-cohort auth", async () => {
+		// Browser-cohort uses a custom header — Authorization: Bearer is
+		// reserved for the SDK-server cohort with sk_… secret keys. The
+		// API's `require_pk` rejects pk_… via Bearer with a 401.
 		const client = new BackendClient({ publishableKey: "pk_test_xyz" });
 		await client.getConfig();
 		const init = fetchSpy.mock.calls[0]?.[1];
 		const headers = new Headers(init?.headers ?? {});
-		expect(headers.get("Authorization")).toBe("Bearer pk_test_xyz");
+		expect(headers.get("X-Flock-Pk")).toBe("pk_test_xyz");
+		// Defense in depth: must NOT also leak pk via Bearer (would cross
+		// cohorts on a misconfigured proxy).
+		expect(headers.get("Authorization")).toBeNull();
 	});
 
 	it("sends Content-Type: application/json", async () => {

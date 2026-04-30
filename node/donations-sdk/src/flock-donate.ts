@@ -25,7 +25,7 @@
  * simplest path to identical-to-public-page behavior.
  */
 
-import { LitElement, type PropertyValues } from "lit";
+import { ReactiveElement, type PropertyValues } from "lit";
 import { customElement, property } from "lit/decorators.js";
 
 import { BackendClient, type EmbedConfig } from "./api/backend-client.js";
@@ -115,9 +115,22 @@ function isDevOverrideAllowed(): boolean {
 /**
  * The `<flock-donate>` web component. All 17 customer-facing
  * attributes plus the React-mount lifecycle.
+ *
+ * Extends `ReactiveElement` (Lit's lower-level base class) rather than
+ * `LitElement`. The shell manages its DOM imperatively in
+ * `_renderLoadingPlaceholder`, `_renderErrorPlaceholder`, and
+ * `_loadConfigAndMount` — calling `this.replaceChildren()` inside the
+ * light-DOM host. `LitElement` would also try to render via lit-html
+ * into the same host; its marker comment nodes would then be ejected
+ * by our `replaceChildren` call, and any subsequent attribute change
+ * would crash with "ChildPart has no parentNode". `ReactiveElement`
+ * gives us reactive properties + `update()` / `updated()` lifecycle
+ * without the lit-html plumbing, so attribute-driven re-renders
+ * (theme, themeColor, funds, publishableKey) work the way `updated()`
+ * documents.
  */
 @customElement("flock-donate")
-export class FlockDonate extends LitElement {
+export class FlockDonate extends ReactiveElement {
 	// --- 1. publishable-key (required) ----------------------------------
 	@property({ attribute: "publishable-key", reflect: true })
 	publishableKey = "";
@@ -231,9 +244,10 @@ export class FlockDonate extends LitElement {
 	private _initInFlight: Promise<void> | null = null;
 
 	/**
-	 * Light DOM render: returning `this` makes Lit render directly into
-	 * the element rather than a shadow root. React + Tailwind + radix
-	 * portals + Plaid Link all work naturally.
+	 * Light DOM: ReactiveElement's default `createRenderRoot` would
+	 * `attachShadow()` and return the shadow root. We override to return
+	 * the host element so React + Tailwind utilities + radix portals +
+	 * Plaid Link all work naturally without shadow-DOM workarounds.
 	 */
 	override createRenderRoot(): HTMLElement {
 		return this;
