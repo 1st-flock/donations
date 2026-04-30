@@ -195,19 +195,33 @@ test:python:
 #       the specs are syntactically + structurally valid. Does NOT drive a
 #       real flow. Fast (~60s) and reliable. Required for publish.
 #
-#   smoke:e2e:full — runs on schedules + manually. Drives the actual
-#       runbook end-to-end against the staging stack (or, until the
-#       staging seed endpoint exists, against a sandboxed local
-#       orchestrator runtime). NOT required for publish — it's a deeper
-#       confidence signal that operators trigger when needed.
+#   smoke:e2e:full — runs on every MR + main push + schedule + manual
+#       trigger. Drives the actual runbook end-to-end against a freshly
+#       booted main-api orchestrator (SMOKE_MODE=local). NOT required for
+#       publish — it's a deeper confidence signal that fails out of band
+#       (allow_failure: true) until one passing main run is observed.
 #
-# Operator setup:
-#   1. The full job needs a GitLab CI/CD schedule. Create one once via
-#      Settings → CI/CD → Schedules → New schedule. Recommended cron:
-#      `0 7 * * *` (07:00 UTC = 03:00 ET; runs nightly while ops sleeps).
-#   2. The full job's STAGING_* env vars must be configured in the
-#      project's CI/CD settings as Masked + Protected variables. See
-#      smoke/.env.example for the full list.
+# Why local mode (not staging): the smoke harness's staging mode requires
+# a `POST /v1/_sandbox/seed-test-org` endpoint on the staging API that
+# hasn't shipped yet (see smoke/scripts/seed-test-tenant.sh:107-120 and
+# E2E-RUNBOOK.md Phase A6). Local mode boots the same orchestrator the
+# SDK validation drivers already use against a freshly migrated postgres
+# service container — exercises the real backend flow without depending
+# on the unimplemented endpoint.
+#
+# Operator setup (one-time):
+#   1. Add a CI/CD schedule. Settings → CI/CD → Schedules → New schedule.
+#      Recommended cron: `0 7 * * *` (07:00 UTC = 03:00 ET; nightly).
+#   2. Add the NMI + Plaid SANDBOX credentials as Masked + Protected
+#      CI/CD variables (Settings → CI/CD → Variables). The pre-flight
+#      check in smoke:e2e:full's before_script lists every name and exits
+#      with an actionable message if anything is missing. See
+#      smoke/.env.example for descriptions. Use SANDBOX values only —
+#      the smoke harness's guards refuse to run against production.
+#   3. After one full passing run is observed on main, drop
+#      `allow_failure: true` from smoke:e2e:full's rules to make this a
+#      hard gate. Until then it's allow_failure so a missing-cred or
+#      transient-runner issue doesn't block publish.
 
 smoke:e2e:structural:
   stage: test
@@ -261,23 +275,106 @@ smoke:e2e:full:
     paths:
       - smoke/node_modules/
     policy: pull
+  # Throwaway postgres for the orchestrator. Same image + naming
+  # convention main-api uses for its own integration tests so the
+  # connection settings transfer 1:1.
+  services:
+    - name: public.ecr.aws/docker/library/postgres:17
+      alias: postgres
+      variables:
+        POSTGRES_DB: main-api-test
+        POSTGRES_USER: testuser
+        POSTGRES_PASSWORD: testpass
+  variables:
+    # `SMOKE_MODE=local` boots the orchestrator from main-api against the
+    # postgres service container above. Staging mode is intentionally NOT
+    # used here — see the comment block above smoke:e2e:structural.
+    SMOKE_MODE: local
+    # Where we clone main-api. The smoke seed script reads MAIN_API_REPO
+    # to find tests/integration/sandbox/_orchestrator.py.
+    MAIN_API_REPO: "${CI_PROJECT_DIR}/.main-api-checkout"
+    # main-api's Settings (and therefore the FastAPI app + alembic + the
+    # orchestrator) read these to connect to the service container above.
+    # The orchestrator's `_seed_test_env()` uses os.environ.setdefault, so
+    # CI-set values take precedence over the local-dev defaults.
+    DB_ENDPOINT: postgres
+    DB_PORT: "5432"
+    DB_NAME: main-api-test
+    DB_USER: testuser
+    DB_PASSWORD: testpass
+    LOCAL_DEV: "true"
+    DEVELOPMENT_ENV: "false"
+    # Pin the NMI partner URL to the sandbox host. The orchestrator
+    # already rewrites secure.nmi.com → sandbox.nmi.com defensively, but
+    # setting it correctly up front avoids the rewrite log line.
+    NMI_PARTNER_API_URL: "https://sandbox.nmi.com"
+    # Sandbox Plaid env. Operators may override via CI/CD variables.
+    PLAID_ENV: "sandbox"
   before_script:
-    - cd smoke
+    # 0. Pre-flight: every NMI/Plaid sandbox cred the orchestrator needs
+    #    must be present. Failing here with a clear list saves the
+    #    operator from chasing a confusing "401 from sandbox.nmi.com"
+    #    later in the orchestrator boot.
+    - |
+      required="NMI_PARTNER_API_KEY NMI_MERCHANT_SECURITY_KEY NMI_SIGNUP_CLIENT_ID NMI_SIGNUP_CLIENT_SECRET NMI_WEBHOOK_SECRET NMI_MERCHANT_PUBLIC_KEY PLAID_CLIENT_ID PLAID_SECRET"
+      missing=""
+      for v in $required; do
+        if [ -z "${!v:-}" ]; then
+          missing="$missing $v"
+        fi
+      done
+      if [ -n "$missing" ]; then
+        echo "[smoke] FAIL: required CI/CD variables not set:$missing" >&2
+        echo "[smoke]       Add them in Settings → CI/CD → Variables" >&2
+        echo "[smoke]       (Masked + Protected, sandbox values only)." >&2
+        echo "[smoke]       See smoke/.env.example for descriptions." >&2
+        exit 2
+      fi
+    # 1. System deps the playwright image is missing.
+    - apt-get update && apt-get install -y --no-install-recommends git curl postgresql-client ca-certificates
+    # 2. Install uv (Python package manager). uv pulls Python 3.14 itself
+    #    on first use per main-api's pyproject.toml requires-python pin.
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    # 3. Clone main-api at its default branch via the per-pipeline
+    #    `gitlab-ci-token` user. CI_JOB_TOKEN auto-authorizes pulls from
+    #    any project the runner's group can read.
+    - git clone --depth=1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/1st-flock/main-api.git" "${MAIN_API_REPO}"
+    # 4. Install main-api deps + apply schema migrations. uv sync uses
+    #    the committed lockfile so the dep set is deterministic.
+    - cd "${MAIN_API_REPO}"
+    - uv sync --frozen
+    # 5. Wait for the postgres service container to accept connections.
+    - |
+      until pg_isready -h "${DB_ENDPOINT}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}"; do
+        echo "[smoke] waiting for postgres at ${DB_ENDPOINT}:${DB_PORT}..."
+        sleep 1
+      done
+      echo "[smoke] postgres ready"
+    # 6. Apply main-api migrations. Alembic reads the connection URL from
+    #    main-api's Settings (which reads DB_* env vars set above).
+    - uv run alembic upgrade head
+    # 7. Hand back to the smoke suite.
+    - cd "${CI_PROJECT_DIR}/smoke"
     - npm install --no-audit --no-fund
   script:
-    - SMOKE_MODE=staging npx playwright test
+    - npx playwright test
   artifacts:
     when: always
     paths:
       - smoke/playwright-report/
       - smoke/test-results/
+      # Orchestrator + descriptor + webhook-sink artifacts make
+      # post-mortem debugging tractable when the run fails on the runner.
+      - /tmp/donations-smoke-orchestrator.log
+      - /tmp/donations-smoke-sandbox.json
+      - /tmp/donations-smoke-sink.jsonl
     expire_in: 30 days
   rules:
-    # Auto-run on every MR + main push + schedule + manual trigger. Failures
-    # surface in the pipeline view but don't block the parent (allow_failure)
-    # so a missing-staging-env or transient-runner issue isn't a publish
-    # blocker. Once the staging seed endpoint exists OR the local-mode boot
-    # is wired into CI, drop allow_failure to make this a hard gate.
+    # Auto-run on every MR + main push + schedule + manual trigger.
+    # allow_failure stays on until the operator has set up the CI/CD
+    # variables AND observed one passing run on main; flipping it to
+    # `allow_failure: false` (one-line change) makes this a hard gate.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       allow_failure: true
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
