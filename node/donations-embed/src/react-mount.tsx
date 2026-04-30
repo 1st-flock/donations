@@ -1,0 +1,439 @@
+/**
+ * React-mount glue layer.
+ *
+ * Mounts the SAME React `DonationFlow` from `@1st-flock/donations` that the
+ * public donate page uses, inside a `<flock-donate>` element. This is the
+ * single point at which the SDK and the public donate page converge: any
+ * UI/behavior change to `@1st-flock/donations` shows up in BOTH surfaces
+ * automatically.
+ *
+ * The Lit shell handles attributes, render-mode (inline/modal/drawer),
+ * publishable-key validation, theme detection, and the BackendClient
+ * lifecycle. This module knows nothing about Lit — it takes a plain DOM
+ * container and a small config object and returns an `unmount()` handle.
+ *
+ * Service-function wiring (the lever that makes "guest mode" pull data
+ * from the embed-cohort `/v1/embed/sessions` endpoints rather than the
+ * public-donate-page's slug-based `/v1/finance/donations/{church_id}`
+ * endpoints):
+ *   - getPlatformFees   → BackendClient.getConfig().rates  (transformed)
+ *   - getPlaidLinkToken → BackendClient.createSession({ach:true})
+ *   - onCreateDonation  → BackendClient.createSession() then confirmSession()
+ */
+
+import { StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	DonationProvider,
+	DonationFlow,
+	type DonationPageInfo,
+	type PlatformFees,
+	type CreateDonationData,
+	type FundAllocation,
+	type PaymentMethodType,
+} from "@1st-flock/donations";
+
+import type {
+	BackendClient,
+	EmbedConfig,
+	ConfirmInput,
+	ConfirmAllocation,
+} from "./api/backend-client.js";
+
+// ---------------------------------------------------------------------------
+// Theme handling
+// ---------------------------------------------------------------------------
+
+export type ThemeMode = "light" | "dark" | "auto";
+
+/**
+ * Apply the resolved theme to the wrapper element.
+ *
+ * The shared library's Tailwind utilities respond to a `.dark` class on
+ * any ancestor (we configure this in the bundled CSS — see
+ * `scripts/build-css.mjs`). For `mode="auto"` we follow the customer
+ * page's existing convention (`document.documentElement.classList.contains("dark")`)
+ * and fall back to `prefers-color-scheme: dark`. For explicit
+ * `mode="light"` / `mode="dark"` we force-apply the class on the wrapper
+ * so the donor card opts out of the page-level theme.
+ */
+export function resolveDarkMode(mode: ThemeMode): boolean {
+	if (mode === "dark") return true;
+	if (mode === "light") return false;
+	if (typeof document !== "undefined") {
+		if (document.documentElement.classList.contains("dark")) return true;
+	}
+	if (typeof window !== "undefined" && window.matchMedia) {
+		return window.matchMedia("(prefers-color-scheme: dark)").matches;
+	}
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// Config translation: EmbedConfig → DonationPageInfo
+// ---------------------------------------------------------------------------
+
+/**
+ * Convert the embed-cohort `/v1/embed/config` response into the
+ * `DonationPageInfo` shape the shared library's `<DonationFlow>` expects.
+ * This keeps the two API surfaces (embed-cohort vs public-cohort) feeding
+ * the same UI tree without diverging.
+ *
+ * Cents → dollars conversion: the embed API talks cents (more precision,
+ * fewer floating-point hazards on the wire); the React lib talks dollars
+ * (because that's what the public-donate API returns). We do the
+ * conversion here, in one place.
+ */
+export function embedConfigToDonationPageInfo(
+	config: EmbedConfig,
+	overrides: Partial<DonationPageInfo> = {},
+): DonationPageInfo {
+	return {
+		church_id: config.organization.id,
+		church_name: config.organization.name,
+		donations_enabled: true,
+		allow_guest_donations: true,
+		allow_anonymous_donations: true,
+		allow_donor_covered_fees: true,
+		allow_recurring_donations: true,
+		minimum_donation: 1,
+		maximum_donation: null,
+		suggested_amounts: config.suggested_amounts_cents.map((c) => Math.round(c / 100)),
+		thank_you_message: null,
+		donation_page_message: null,
+		primary_color:
+			(config.theme_json?.primary_color as string | undefined) ??
+			(typeof config.theme === "object" && config.theme !== null
+				? ((config.theme as Record<string, unknown>).primary_color as string | undefined)
+				: undefined) ??
+			null,
+		logo_url: config.organization.logo_url ?? null,
+		funds: config.funds.map((f) => ({
+			id: f.id,
+			name: f.name,
+			description: null,
+		})),
+		processor_public_key: config.card_tokenization_public_key,
+		...overrides,
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Service-function wiring
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a `getPlatformFees` callback that returns rate data sourced from
+ * the embed `/v1/embed/config` cache (we already fetched it once on
+ * mount; no need to round-trip again).
+ */
+function buildGetPlatformFees(config: EmbedConfig): () => Promise<PlatformFees> {
+	return async () => ({
+		// `useFeeCalculation` treats `*_fee_percent` as PERCENT (e.g. 2.9
+		// for 2.9%) and divides by 100 internally; the embed API returns
+		// the same rate as a DECIMAL (0.029). Multiply by 100 to bridge.
+		card_fee_percent: Number(config.rates.card_pct) * 100,
+		card_fee_fixed: config.rates.card_fixed_cents / 100,
+		ach_fee_percent: Number(config.rates.ach_pct) * 100,
+		ach_fee_fixed: config.rates.ach_fixed_cents / 100,
+		ach_fee_cap: (config.rates.ach_cap_cents ?? 0) / 100,
+		// Embed config doesn't expose platform_fee separately; the rates
+		// returned here already include the platform layer baked in (see
+		// AdminPricing in main-api). We therefore zero the platform_fee
+		// fields so the React fee-calc helper doesn't double-count.
+		platform_fee_percent: 0,
+		platform_fee_fixed: 0,
+	});
+}
+
+/**
+ * Build a `getPlaidLinkToken` callback that calls
+ * `POST /v1/embed/sessions` with `ach=true`. The session creation
+ * endpoint returns the bank_link_token alongside the session id; we
+ * stash the session id in a closure so the subsequent confirm call
+ * can re-use it for idempotency.
+ */
+function buildGetPlaidLinkToken(
+	backend: BackendClient,
+	sessionRef: { id: string | null },
+): (churchId: string) => Promise<{ link_token: string }> {
+	return async () => {
+		const session = await backend.createSession({ ach: true });
+		sessionRef.id = session.session_id;
+		const token = session.bank_link_token;
+		if (!token) {
+			throw new Error("ACH unavailable: no bank link token returned");
+		}
+		return { link_token: token };
+	};
+}
+
+/**
+ * Translate a `CreateDonationData` payload (the React lib's
+ * standardized donation submission shape) into a confirm-session call
+ * against the embed cohort.
+ *
+ * Payment-method translation is the most consequential mapping:
+ * - card  → confirm with `{ type: "card", card_token: <Collect.js token> }`
+ * - ach   → confirm with `{ type: "ach", bank_public_token, bank_account_id }`
+ *
+ * The React lib's `payment_token` field is overloaded — it's a string for
+ * card (NMI Collect.js token) and undefined for ACH (which uses
+ * `plaid_public_token` + `plaid_account_id` instead). We unpack both shapes
+ * here to produce a typed `ConfirmPayment`.
+ */
+function buildOnCreateDonation(
+	backend: BackendClient,
+	config: EmbedConfig,
+	sessionRef: { id: string | null },
+	donorOverrides: { isAnonymous?: boolean } = {},
+): (data: CreateDonationData) => Promise<unknown> {
+	return async (data) => {
+		// 1. Reuse session if Plaid already opened one for ACH; otherwise
+		//    create one fresh.
+		if (!sessionRef.id) {
+			const session = await backend.createSession({
+				draft_amount_cents: Math.round((data.amount ?? 0) * 100),
+			});
+			sessionRef.id = session.session_id;
+		}
+
+		// 2. Build the donor block. Anonymous donors get a placeholder name
+		//    and a null email; the embed API treats these the same as the
+		//    public-donate path's anonymous flow.
+		const isAnonymous = data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
+		const donorName = isAnonymous
+			? "Anonymous Donor"
+			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
+					.filter(Boolean)
+					.join(" ") || "Anonymous Donor";
+
+		// 3. Allocations: cents on the wire. If no per-fund split was made,
+		//    drop the whole amount on the default fund (or the first fund
+		//    if no default exists).
+		const totalCents = Math.round((data.amount ?? 0) * 100);
+		const allocations: ConfirmAllocation[] =
+			(data.allocations as FundAllocation[] | undefined)?.length
+				? (data.allocations as FundAllocation[]).map((a) => ({
+						fund_id: a.fund_id,
+						amount_cents:
+							a.allocation_type === "amount"
+								? Math.round(a.value * 100)
+								: Math.round((a.value / 100) * totalCents),
+					}))
+				: [
+						{
+							fund_id:
+								config.funds.find((f) => f.is_default)?.id ??
+								config.funds[0]?.id ??
+								"",
+							amount_cents: totalCents,
+						},
+					];
+
+		// 4. Payment block. ACH path is identifiable by the presence of
+		//    plaid_public_token in the payload; everything else goes
+		//    through the card path with the Collect.js token.
+		const paymentMethodType: PaymentMethodType =
+			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
+				? "ach"
+				: "card";
+
+		let payment: ConfirmInput["payment"];
+		if (paymentMethodType === "ach") {
+			const plaidPublicToken =
+				(data as { plaid_public_token?: string }).plaid_public_token ?? "";
+			const plaidAccountId =
+				(data as { plaid_account_id?: string }).plaid_account_id ?? "";
+			if (!plaidPublicToken || !plaidAccountId) {
+				throw new Error(
+					"ACH confirm missing plaid_public_token / plaid_account_id",
+				);
+			}
+			payment = {
+				type: "ach",
+				bank_public_token: plaidPublicToken,
+				bank_account_id: plaidAccountId,
+			};
+		} else {
+			const cardToken =
+				typeof data.payment_token === "string" ? data.payment_token : "";
+			if (!cardToken) {
+				throw new Error("Card confirm missing tokenized payment_token");
+			}
+			payment = { type: "card", card_token: cardToken };
+		}
+
+		// 5. Confirm the session.
+		const confirmed = await backend.confirmSession(sessionRef.id, {
+			donor: {
+				name: donorName,
+				email: isAnonymous ? "" : (data.donor_email ?? ""),
+			},
+			allocations,
+			frequency: "one_time",
+			cover_fees: data.donor_covered_fees ?? false,
+			payment,
+		});
+
+		// Reset session ref so subsequent attempts (e.g. donor declines and
+		// retries) get a fresh session — the embed API enforces one
+		// confirm per session.
+		sessionRef.id = null;
+		return confirmed;
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Mount / unmount
+// ---------------------------------------------------------------------------
+
+export interface MountOptions {
+	/** DOM node to mount the React tree into. Light DOM. */
+	container: HTMLElement;
+	/** Backend client (already constructed by the Lit shell with the pk). */
+	backend: BackendClient;
+	/** Embed config from `/v1/embed/config`. */
+	config: EmbedConfig;
+	/** Resolved dark/light mode for this mount. */
+	isDark: boolean;
+	/** Optional return URL to navigate to on success (modal mode). */
+	returnUrl?: string | null;
+	/** Per-attribute overrides applied to DonationPageInfo. */
+	pageInfoOverrides?: Partial<DonationPageInfo>;
+	/**
+	 * Customer-supplied brand color override (hex, e.g. "#16a34a").
+	 * Wins over the church's API-supplied `theme.primary_color`. Falls
+	 * back to the 1st Flock default when neither is set.
+	 */
+	brandColorOverride?: string | null;
+}
+
+export interface MountedFlow {
+	root: Root;
+	/** Re-render with updated props (e.g. after attributeChangedCallback). */
+	update: (next: Partial<MountOptions>) => void;
+	/** Tear down the React tree. Must be called on disconnectedCallback. */
+	unmount: () => void;
+}
+
+/**
+ * Mount the React donation flow into `container`.
+ *
+ * Returns a handle that supports re-renders (when Lit attributes change)
+ * and an `unmount()` for the disconnectedCallback path.
+ *
+ * One QueryClient per mount — keeps cache isolated so multiple
+ * `<flock-donate>` instances on the same page don't share state.
+ */
+export function mountDonationFlow(opts: MountOptions): MountedFlow {
+	let current: MountOptions = opts;
+	const sessionRef: { id: string | null } = { id: null };
+	const root = createRoot(opts.container);
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000 } },
+	});
+
+	function render() {
+		const pageInfo = embedConfigToDonationPageInfo(
+			current.config,
+			current.pageInfoOverrides,
+		);
+		const wrapperClass = `flock-donate-root${current.isDark ? " dark" : ""}`;
+		// Brand color resolution order:
+		//   1. Customer-supplied `theme-color` attribute on <flock-donate>
+		//   2. Church's API-supplied `theme.primary_color`
+		//   3. 1st Flock default (sprout-500 green) — same as the public
+		//      donate page's fallback.
+		// The override targets Tailwind v4's `--color-*` token names AND
+		// the `--primary` aliases the public donate page uses, so the
+		// same set of components paint correctly under either token
+		// system.
+		const brandColor =
+			current.brandColorOverride || pageInfo.primary_color || "#16a34a";
+		const fg = contrastForeground(brandColor);
+		const colorOverrides = {
+			"--color-primary": brandColor,
+			"--color-primary-foreground": fg,
+			"--color-ring": brandColor,
+			"--primary": brandColor,
+			"--primary-foreground": fg,
+			"--ring": brandColor,
+		} as React.CSSProperties;
+		root.render(
+			<StrictMode>
+				<QueryClientProvider client={queryClient}>
+					<div
+						className={wrapperClass}
+						data-flock-sdk=""
+						style={colorOverrides}
+					>
+						<div className="relative bg-background flex items-start justify-center px-4 py-8 sm:py-12 rounded-xl">
+							<div className="w-full max-w-md rounded-xl border bg-card text-card-foreground shadow-sm">
+								<div className="px-6 pt-6 pb-2 text-center">
+									{pageInfo.logo_url && (
+										<img
+											src={pageInfo.logo_url}
+											alt={`${pageInfo.church_name} logo`}
+											className="h-16 w-auto mx-auto mb-3 object-contain"
+										/>
+									)}
+									<h1 className="text-xl font-semibold">
+										{pageInfo.church_name}
+									</h1>
+									<p className="text-sm text-muted-foreground mt-1">
+										Make a donation
+									</p>
+								</div>
+								<div className="p-6">
+									<DonationProvider
+										mode="guest"
+										churchId={pageInfo.church_id}
+										processorPublicKey={pageInfo.processor_public_key}
+										getPlatformFees={buildGetPlatformFees(current.config)}
+										getPlaidLinkToken={buildGetPlaidLinkToken(
+											current.backend,
+											sessionRef,
+										)}
+										onCreateDonation={buildOnCreateDonation(
+											current.backend,
+											current.config,
+											sessionRef,
+										)}
+									>
+										<DonationFlow
+											donationPageInfo={pageInfo}
+											returnUrl={current.returnUrl ?? null}
+										/>
+									</DonationProvider>
+								</div>
+							</div>
+						</div>
+					</div>
+				</QueryClientProvider>
+			</StrictMode>,
+		);
+	}
+
+	function contrastForeground(hex: string): string {
+		const r = parseInt(hex.slice(1, 3), 16) / 255;
+		const g = parseInt(hex.slice(3, 5), 16) / 255;
+		const b = parseInt(hex.slice(5, 7), 16) / 255;
+		const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		return luminance > 0.5 ? "#000000" : "#ffffff";
+	}
+
+	render();
+
+	return {
+		root,
+		update(next) {
+			current = { ...current, ...next };
+			render();
+		},
+		unmount() {
+			root.unmount();
+		},
+	};
+}

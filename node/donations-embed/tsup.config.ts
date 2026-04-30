@@ -1,7 +1,24 @@
 import { defineConfig } from "tsup";
 
 /**
- * Build configuration for `@1st-flock/donations-embed`.
+ * Build configuration for `@1st-flock/donations-embed` v1.2.0.
+ *
+ * v1.2.0 mounts the React DonationFlow from `@1st-flock/donations`
+ * inside the `<flock-donate>` Lit shell so the SDK and the public
+ * donate page share one UI tree. That changes the bundle shape:
+ *
+ *   - The IIFE bundle (used by `<script src>` consumers) inlines
+ *     React + ReactDOM + the React shared library + Tailwind CSS.
+ *     Self-contained: customers load one URL, get a fully-functional
+ *     `<flock-donate>` element registered globally.
+ *
+ *   - The ESM bundle (used by bundler consumers via `npm install`)
+ *     keeps React + the shared library as externals so the consumer's
+ *     bundler can dedupe them with the consumer's own React copy.
+ *
+ *   - `dist/styles.css` is built separately by `scripts/build-css.mjs`
+ *     and read by `src/styles-injector.ts` via the `?text` import
+ *     suffix (see esbuild loader config).
  *
  * Determinism notes (Plan 9A — reproducible build):
  *
@@ -10,20 +27,47 @@ import { defineConfig } from "tsup";
  *     order. Single-file output keeps bytes stable.
  *   - `treeshake: true` is deterministic in esbuild — same input graph
  *     produces the same elimination set.
- *   - Output filenames are explicit (`index.js`, `index.iife.global.js`,
- *     `react.js`); no `[hash]` placeholders.
- *   - We DO NOT inject a build timestamp via `define`/`banner`; tsup's
- *     default emits no clock-dependent values into the bundle.
  *   - `NODE_ENV=production` (via the `build` script) toggles `minify`
- *     consistently — the same input always yields the same minified
- *     output because esbuild's minifier is deterministic.
+ *     consistently — same input always yields the same minified output.
  *
  * Verification: `pnpm build:reproducible` runs `pnpm build` twice and
- * diffs md5sums of `index.js` + `index.iife.global.js`. CI enforces
- * this on every release.
+ * diffs md5sums of `index.js` + `index.iife.global.js`.
  */
 
 const isProd = process.env.NODE_ENV === "production";
+
+// Inline-text loader for `?text` suffixed imports — used by
+// styles-injector.ts to embed the compiled Tailwind CSS as a string.
+const textLoader = {
+	".css": "text" as const,
+};
+
+// Always-bundle list for the IIFE output: every dep that ships with
+// the customer-loadable single-file bundle. The ESM build keeps these
+// as externals so npm consumers can dedupe.
+const IIFE_NO_EXTERNAL = [
+	"react",
+	"react-dom",
+	"react-dom/client",
+	"@tanstack/react-query",
+	"@1st-flock/donations",
+	"@1st-flock/payments",
+	"@radix-ui/react-label",
+	"@radix-ui/react-select",
+	"@radix-ui/react-slot",
+	"@radix-ui/react-switch",
+	"@radix-ui/react-tooltip",
+	"react-plaid-link",
+	"lucide-react",
+	"clsx",
+	"tailwind-merge",
+	"class-variance-authority",
+	"@nmipayments/nmi-pay",
+	"@nmipayments/nmi-pay-react",
+	"@lit/context",
+	"lit",
+	"lit-html",
+];
 
 export default defineConfig([
 	{
@@ -34,26 +78,27 @@ export default defineConfig([
 		dts: true,
 		sourcemap: true,
 		clean: true,
-		// `splitting: false` is required for determinism — splitting names
-		// chunks by content hash, which is stable per-input but the chunk
-		// boundary discovery itself is sensitive to module-graph ordering.
 		splitting: false,
 		treeshake: true,
 		minify: isProd,
-		// `--legal-comments=external` would write license preambles to a
-		// separate `.LEGAL.txt` file, keeping the main bundle stable across
-		// dependency-version bumps. tsup doesn't expose this directly; we
-		// rely on lit's MIT license being short and stable instead.
+		loader: textLoader,
+		// ESM keeps React + shared lib external so consumer's bundler
+		// dedupes them with the consumer's own copies.
+		external: [
+			"react",
+			"react-dom",
+			"react-dom/client",
+			"@tanstack/react-query",
+			"@1st-flock/donations",
+			"@1st-flock/payments",
+		],
 	},
 	{
 		// IIFE bundle for the CDN distribution at payments.1stflock.com
 		// (live) and sandbox.payments.1stflock.com (sandbox). Loading via
-		// <script src> auto-registers <flock-donate>; the bundle uses
-		// `document.currentScript?.src` at runtime to detect which CDN
-		// host loaded it (see `src/sdk-environment.ts`) and enforces a
-		// cross-mismatch error when a `pk_live_*` key is supplied to the
-		// sandbox bundle (or vice versa). This is the bundle whose
-		// SHA-384 is published as SRI.
+		// <script src> auto-registers <flock-donate>. This bundle inlines
+		// React + the shared library so a customer's site needs no
+		// additional packages.
 		entry: { "index.iife": "src/index.ts" },
 		format: ["iife"],
 		target: "es2022",
@@ -64,5 +109,17 @@ export default defineConfig([
 		splitting: false,
 		treeshake: true,
 		minify: isProd,
+		loader: textLoader,
+		noExternal: IIFE_NO_EXTERNAL,
+		// React reads `process.env.NODE_ENV` at module load — esbuild's
+		// `define` substitutes the literal string at build time so we
+		// don't need a runtime `process` shim. The value also unlocks
+		// React's production-mode optimizations when isProd=true.
+		// (Bare `process` references — the few that survive — are
+		// shimmed to a stub via `inject` in shims/process-shim.js.)
+		define: {
+			"process.env.NODE_ENV": JSON.stringify(isProd ? "production" : "development"),
+		},
+		inject: ["./shims/process-shim.js"],
 	},
 ]);

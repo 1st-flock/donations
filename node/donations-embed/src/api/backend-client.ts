@@ -274,8 +274,13 @@ export class BackendClient {
 		body?: unknown,
 	): Promise<T> {
 		const url = `${this.baseUrl}${path}`;
+		// Browser-cohort auth: pk goes in the X-Flock-Pk header (NOT
+		// Authorization: Bearer — that header is reserved for the
+		// SDK-server cohort with sk_… secret keys; require_pk on the
+		// API side rejects pk_… via Bearer with a 401). See
+		// `app/services/finance/embed/auth.py::require_pk`.
 		const headers: Record<string, string> = {
-			Authorization: `Bearer ${this.publishableKey}`,
+			"X-Flock-Pk": this.publishableKey,
 			"Content-Type": "application/json",
 			"X-1stFlock-Embed-Version": EMBED_VERSION,
 		};

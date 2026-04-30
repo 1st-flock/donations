@@ -1,58 +1,22 @@
 /**
  * `@1st-flock/donations-embed` — public entry point.
  *
- * Importing this module (or loading the IIFE bundle via <script src>)
- * registers all custom elements that ship in this package:
+ * Importing this module (or loading the IIFE bundle via `<script src>`)
+ * registers the `<flock-donate>` custom element. The element mounts the
+ * SAME React `DonationFlow` from `@1st-flock/donations` that the public
+ * donate page uses, guaranteeing visual + behavioral parity between the
+ * two surfaces.
  *
- *   - <flock-donate>          — the main embeddable donation flow shell
- *   - <flock-donate-portal>   — modal/drawer overlay used by <flock-donate>
- *   - <flock-donation-provider> — Lit context provider for donor flow state
- *
- * The donor flow steps themselves arrive in Plan 4C; this module already
- * wires up the shell, theme system, and render-mode dispatch so embedded
- * pages render correctly per render mode (with placeholder content).
+ * v1.2.0 architecture: thin Lit shell + React mount in light DOM.
+ * See `flock-donate.ts` and `react-mount.tsx` for the wiring.
  */
 
-// Side-effect imports — these register the custom elements at load time.
-// `flock-donate.js` transitively imports every step + the router + the config
-// host so simply loading this entry point registers all 13 custom elements.
+// Side-effect import — registers <flock-donate> at load time.
 import "./flock-donate.js";
 
 // Public re-exports for TypeScript consumers (bundler users).
 export { FlockDonate } from "./flock-donate.js";
-export { FlockDonatePortal } from "./render-modes/portal.js";
-export {
-	FlockDonationProvider,
-	createDefaultState,
-	donationContext,
-	deriveEnvironment,
-	isValidPublishableKey,
-	type DonationFlowState,
-	type DonationFrequency,
-	type DonationStep,
-	type DonationStatus,
-	type DonationEnvironment,
-	type DonorAddress,
-	type DonorInfo,
-	type PaymentMethodKind,
-} from "./contexts/donation-context.js";
-export {
-	createDefaultConfig,
-	donationConfigContext,
-	type DonationFlowConfig,
-	type FlockFund,
-} from "./contexts/config-context.js";
-export { FlockDonateConfigHost } from "./contexts/config-host.js";
-export { FlockStepRouter, STEP_TAGS } from "./steps/step-router.js";
-export {
-	resolveTheme,
-	getPreset,
-	FLOCK_TOKENS,
-	type Preset,
-	type PresetName,
-	type HubThemeJson,
-	type ResolveThemeOptions,
-} from "./theme/theme-resolver.js";
+export type { ThemeMode } from "./react-mount.js";
 export {
 	BackendClient,
 	ApiError,
@@ -86,16 +50,6 @@ export {
 	type EventDetailMap,
 	type EventDetail,
 } from "./events.js";
-export {
-	loadCardTokenization,
-	type CardTokenizationOptions,
-	type CardTokenizationHandle,
-} from "./tokenization/card-tokenization.js";
-export {
-	loadBankTokenization,
-	type BankTokenizationOptions,
-	type BankTokenizationHandle,
-} from "./tokenization/bank-tokenization.js";
 export {
 	CARD_TOKENIZATION_SCRIPT_URL,
 	CARD_TOKENIZATION_SCRIPT_SRI,
