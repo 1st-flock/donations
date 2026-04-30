@@ -7,7 +7,6 @@
 #   - @1st-flock/donations-embed-react   (React wrapper)
 #   - @1st-flock/donations-embed-node    (server-side Node SDK)
 #   - onefirstflock-donations-embed      (Python SDK)
-#   - gitlab.com/1st-flock/donations/go/donations-embed   (Go SDK)
 #
 # === SINGLE-PIPELINE-PER-RELEASE MODEL ===
 #
@@ -76,7 +75,6 @@ stages:
   - test
   - security
   - publish
-  - postpublish
 
 default:
   # Use the self-hosted runner so we don't burn shared-runner SaaS minutes
@@ -176,35 +174,6 @@ test:python:
       changes: ["python/**/*", "cross-sdk-fixtures/**/*"]
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes: ["python/**/*", "cross-sdk-fixtures/**/*"]
-    - <<: *tag_release
-
-# Go — go vet + gofmt + go test -race.
-# `-race` requires cgo, which on alpine needs gcc + musl-dev (the official
-# golang:*-alpine images ship without a C toolchain by default).
-test:go:
-  stage: test
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-      - api_failure
-  image: public.ecr.aws/docker/library/golang:1.22-alpine
-  variables:
-    CGO_ENABLED: "1"
-  script:
-    - apk add --no-cache git gcc musl-dev
-    - cd go/donations-embed
-    - go mod download
-    - go vet ./...
-    - test -z "$(gofmt -l .)" || { echo 'gofmt would rewrite files:'; gofmt -l .; exit 1; }
-    - go build ./...
-    - go test ./... -race -count=1 -v
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: ["go/**/*", "cross-sdk-fixtures/**/*"]
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes: ["go/**/*", "cross-sdk-fixtures/**/*"]
     - <<: *tag_release
 
 # ===========================================================================
@@ -465,8 +434,6 @@ test:r2-publish:dry-run:
 #             only), tarball-audit, tag-version-match
 #   - Python: secrets, license, path-leak, vendor-leak, vuln-scan,
 #             tarball-audit, tag-version-match
-#   - Go:     secrets, license, path-leak, vendor-leak, vuln-scan
-#             (govulncheck), repro-build, tag-version-match
 #
 # tag-version-match now reads ${CI_COMMIT_TAG} (e.g. `v1.0.0`), strips
 # the leading `v`, and exact-matches against the package's manifest
@@ -562,40 +529,6 @@ security:python:donations-embed:
     - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
     - bash ci/security-gates.sh python/donations-embed
-  rules:
-    - <<: *tag_release
-
-security:go:donations-embed:
-  stage: security
-  # Use a NEWER Go for the security stage so govulncheck @latest installs
-  # cleanly (it requires Go ≥ 1.25 as of v1.3). The Go SDK source itself
-  # still pins go 1.22 in its go.mod — that's a SDK-level version statement,
-  # not a build-toolchain requirement; govulncheck reads the .mod and
-  # matches advisories against it regardless of the running Go version.
-  image: public.ecr.aws/docker/library/golang:1.25-alpine
-  needs:
-    - test:go
-  variables:
-    GITLEAKS_VERSION: "8.30.1"
-  before_script:
-    - apk add --no-cache bash git openssl python3 nodejs npm curl tar
-    - |
-      case "$(uname -m)" in
-        x86_64) GITLEAKS_ARCH=x64 ;;
-        aarch64|arm64) GITLEAKS_ARCH=arm64 ;;
-        *) echo "[gitleaks] unsupported arch: $(uname -m)" >&2; exit 1 ;;
-      esac
-      curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
-        | tar -xz -C /usr/local/bin gitleaks && gitleaks version
-    # Auto-bump manifest from tag for the npm + python packages (the Go
-    # SDK has no manifest; this script no-ops the Go side). The Go
-    # security job depends on having current manifests for cross-SDK
-    # contract tests / SBOM coverage.
-    - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
-    - go install golang.org/x/vuln/cmd/govulncheck@latest
-    - export PATH="${PATH}:$(go env GOPATH)/bin"
-  script:
-    - bash ci/security-gates.sh go/donations-embed
   rules:
     - <<: *tag_release
 
@@ -854,94 +787,4 @@ publish:python:donations-embed:
     # from environment so the password never appears in the script log.
     - TWINE_USERNAME=__token__ TWINE_PASSWORD="${PYPI_TOKEN}" twine upload dist/*
   rules:
-    - <<: *tag_release
-
-# --- Go -> proxy.golang.org ---
-#
-# Go modules are pulled DIRECTLY from the git tag by proxy.golang.org
-# on first `go get`. There is no separate publish artifact. This job
-# verifies the build is green at the tagged commit; the actual
-# customer-visible "publish" is the `go/donations-embed/vX.Y.Z`
-# subpath tag pushed by `publish:go-tag` in the postpublish stage.
-
-publish:go:donations-embed:
-  stage: publish
-  image: public.ecr.aws/docker/library/golang:1.22-alpine
-  needs:
-    - security:go:donations-embed
-    - smoke:e2e:structural
-  variables:
-    # `-race` requires cgo, which on alpine needs gcc + musl-dev (the
-    # official golang:*-alpine images ship without a C toolchain).
-    CGO_ENABLED: "1"
-  before_script:
-    - apk add --no-cache git gcc musl-dev
-  script:
-    - cd go/donations-embed
-    - go vet ./...
-    - go build ./...
-    - go test ./... -race -count=1
-    - 'echo "PUBLISHED: go get gitlab.com/1st-flock/donations/go/donations-embed@${CI_COMMIT_TAG}"'
-    - 'echo "Tag: ${CI_COMMIT_TAG}"'
-    - 'echo "publish:go-tag (postpublish stage) will create the go/donations-embed/${CI_COMMIT_TAG} subpath tag for proxy.golang.org."'
-  rules:
-    - <<: *tag_release
-
-# ===========================================================================
-# Stage: postpublish — Go subpath tag for proxy.golang.org
-# ===========================================================================
-#
-# Go's nested-module convention requires the tag for a subpath module
-# to be prefixed with the subpath. proxy.golang.org will resolve
-# `gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0` ONLY if a
-# tag named `go/donations-embed/v1.0.0` exists at the same commit.
-#
-# This job pushes that tag, using CI_JOB_TOKEN. CI_JOB_TOKEN is
-# permitted to push tags within the project that owns the running
-# pipeline; no operator setup is required.
-#
-# Recursion guard (TWO layers, belt-and-suspenders):
-#   1. `git push -o ci.skip ...` tells GitLab not to fire a sub-pipeline
-#      for the new tag.
-#   2. The `rules:` clause below only matches the bare release tag
-#      (`^v\d+\.\d+\.\d+(-...)?$`). The auto-pushed Go-subpath tag
-#      (`go/donations-embed/v1.0.0`) does NOT match this regex, so even
-#      if `ci.skip` were ever stripped (e.g. a future GitLab change),
-#      this job could not recurse.
-
-publish:go-tag:
-  stage: postpublish
-  image: public.ecr.aws/docker/library/alpine:3.20
-  needs:
-    - publish:go:donations-embed
-  before_script:
-    - apk add --no-cache git
-  script:
-    - GO_TAG="go/donations-embed/${CI_COMMIT_TAG}"
-    - 'echo "Creating subpath tag: ${GO_TAG} -> ${CI_COMMIT_SHA}"'
-    - git config user.email "ci@1stflock.com"
-    - git config user.name "1st Flock CI"
-    # Use CI_JOB_TOKEN for HTTPS push. CI_JOB_TOKEN is auto-provisioned
-    # per job and scoped to this project; pushing a tag within the
-    # owning project is permitted.
-    - PUSH_URL="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-    # Idempotency: if the subpath tag already exists at the right SHA,
-    # log and exit 0 (a re-run of this job after a transient failure
-    # should not blow up).
-    - |
-      if git ls-remote --tags "${PUSH_URL}" "refs/tags/${GO_TAG}" | grep -q "${CI_COMMIT_SHA}"; then
-        echo "Subpath tag ${GO_TAG} already exists at ${CI_COMMIT_SHA}; nothing to do."
-        exit 0
-      fi
-    - git tag "${GO_TAG}" "${CI_COMMIT_SHA}"
-    # `-o ci.skip` is the recursion guard (layer 1 of 2). The defensive
-    # `rules:` clause below also blocks recursion (layer 2).
-    - git push -o ci.skip "${PUSH_URL}" "${GO_TAG}"
-    - 'echo "Pushed ${GO_TAG} pointing at ${CI_COMMIT_SHA}."'
-    - 'echo "proxy.golang.org will now resolve go get gitlab.com/1st-flock/donations/go/donations-embed@${CI_COMMIT_TAG}."'
-  rules:
-    # Only run on the bare release tag. The Go-subpath tag this job
-    # creates (e.g. `go/donations-embed/v1.0.0`) does NOT match this
-    # regex, blocking pipeline recursion at the rules layer even if
-    # `ci.skip` is stripped or unhonored.
     - <<: *tag_release
