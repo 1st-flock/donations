@@ -125,7 +125,7 @@ test:node:
     policy: pull-push
   before_script:
     - apk add --no-cache git python3 make g++
-    - npm install -g pnpm@9
+    - npm install -g pnpm@10
     - pnpm config set store-dir .pnpm-store
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
@@ -319,7 +319,7 @@ test:r2-publish:dry-run:
     # 127 ("openssl: not found"). The publish:r2:donations-sdk job at
     # the bottom of this file already installs it on the same image.
     - apk add --no-cache git python3 make g++ openssl
-    - npm install -g pnpm@9
+    - npm install -g pnpm@10
     - pnpm config set store-dir .pnpm-store
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
@@ -470,7 +470,7 @@ test:r2-publish:dry-run:
     # in-place before any gate or build runs. Eliminates the entire
     # "developer forgot to bump" failure class. Idempotent.
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
-    - npm install -g pnpm@9
+    - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
     # Build all workspace packages once up-front in topological order.
@@ -555,7 +555,7 @@ security:python:donations-sdk:
     # can keep manifests at the LAST released version. Tag IS the
     # version.
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
-    - npm install -g pnpm@9
+    - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
 
