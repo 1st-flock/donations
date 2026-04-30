@@ -127,6 +127,15 @@ test:node:
     - apk add --no-cache git python3 make g++
     - npm install -g pnpm@9
     - pnpm config set store-dir .pnpm-store
+    # The repo-root .npmrc points @1st-flock at the libraries GitLab npm
+    # registry and references ${GITLAB_NPM_TOKEN}. Local dev sets that env
+    # to a personal access token; in CI we wire it up to CI_JOB_TOKEN
+    # (auto-injected). The libraries project (77609479) has
+    # `ci_job_token_scope_enabled=false`, which preserves legacy
+    # cross-project read access — so this token successfully reads the
+    # @1st-flock/{donations,payments} tarballs from the libraries package
+    # registry.
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
     # Build BEFORE typecheck — workspace siblings (e.g. donations-embed-react
