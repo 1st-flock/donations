@@ -125,9 +125,21 @@ try {
 	const sbomOutPath = path.join(distDir, "sbom.json");
 	await fs.mkdir(distDir, { recursive: true });
 	console.log(`SBOM: invoking cyclonedx-npm → ${sbomOutPath}`);
+	// `--ignore-npm-errors` is the cyclonedx-npm equivalent of the
+	// `--legacy-peer-deps` we passed to `npm install` above. cyclonedx
+	// shells out to `npm ls --json --long --all` to read the resolved
+	// dependency graph, and `npm ls` re-validates peer deps even though
+	// the install already succeeded — so it surfaces the same
+	// react-plaid-link@3.6 vs react@19 mismatch as ELSPROBLEMS and
+	// exits non-zero. The lockfile is complete and accurate; we just
+	// need cyclonedx to parse it without bailing on the warning. The
+	// post-generation `lit` / `lit-html` presence check below acts as
+	// a smoke test that the resulting SBOM still includes every
+	// expected runtime component.
 	execFileSync(
 		cyclonedxBin,
 		[
+			"--ignore-npm-errors",
 			"--output-format",
 			"JSON",
 			"--output-file",
@@ -167,9 +179,13 @@ try {
 	if (componentCount === 0) {
 		throw new Error("SBOM has zero components — generation failed silently");
 	}
-	// Verify lit + lit-html are present (smoke test on the prod deps).
+	// Verify expected prod deps are present (smoke test). react-plaid-link
+	// is included alongside lit / lit-html because it's the dep that drives
+	// the `--legacy-peer-deps` + `--ignore-npm-errors` workarounds above —
+	// if a future cyclonedx-npm change ever swallowed it silently, this
+	// check makes the regression loud.
 	const names = new Set((sbom.components ?? []).map((c) => c.name));
-	for (const required of ["lit", "lit-html"]) {
+	for (const required of ["lit", "lit-html", "react-plaid-link"]) {
 		if (!names.has(required)) {
 			throw new Error(`SBOM missing expected runtime component: ${required}`);
 		}
