@@ -12,7 +12,7 @@
 		"lint:fix": "pnpm -r lint:fix"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^1.9.0"
+		"@biomejs/biome": "^1.9.4"
 	},
 	"engines": {
 		"node": ">=18.17.0",

@@ -9,14 +9,14 @@ importers:
   .:
     devDependencies:
       '@biomejs/biome':
-        specifier: ^1.9.0
+        specifier: ^1.9.4
         version: 1.9.4
 
-  node/donations-embed:
+  node/donations-sdk:
     dependencies:
       '@1st-flock/donations':
         specifier: ^1.1.0
-        version: 1.1.0(gtb46yi7tl7wdfxk7ovwt7feam)
+        version: 1.1.0(9d5991eaac8e310311769e6b05744761)
       '@1st-flock/payments':
         specifier: ^1.0.3
         version: 1.0.3(@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@nmipayments/nmi-pay@1.0.1)(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -121,7 +121,7 @@ importers:
         specifier: ^2.0.0
         version: 2.1.9(@types/node@25.6.0)(happy-dom@15.11.7)(jsdom@25.0.1)(lightningcss@1.32.0)
 
-  node/donations-embed-node:
+  node/donations-sdk-node:
     devDependencies:
       '@biomejs/biome':
         specifier: ^1.9.0
@@ -139,14 +139,14 @@ importers:
         specifier: ^2.0.0
         version: 2.1.9(@types/node@20.19.39)(happy-dom@15.11.7)(jsdom@25.0.1)(lightningcss@1.32.0)
 
-  node/donations-embed-react:
+  node/donations-sdk-react:
     devDependencies:
       '@1st-flock/donations-embed':
         specifier: workspace:*
-        version: link:../donations-embed
+        version: link:../donations-sdk
       '@1st-flock/donations-embed-node':
         specifier: workspace:*
-        version: link:../donations-embed-node
+        version: link:../donations-sdk-node
       '@biomejs/biome':
         specifier: ^1.9.0
         version: 1.9.4
@@ -2889,7 +2889,7 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@1.1.0(gtb46yi7tl7wdfxk7ovwt7feam)':
+  '@1st-flock/donations@1.1.0(9d5991eaac8e310311769e6b05744761)':
     dependencies:
       '@1st-flock/payments': 1.0.3(@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@nmipayments/nmi-pay@1.0.1)(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
