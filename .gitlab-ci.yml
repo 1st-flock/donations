@@ -3,10 +3,10 @@
 #
 # This is the SOURCE-OF-TRUTH repo for all five customer-facing SDKs:
 #
-#   - @1st-flock/donations-embed         (browser web component)
-#   - @1st-flock/donations-embed-react   (React wrapper)
-#   - @1st-flock/donations-embed-node    (server-side Node SDK)
-#   - onefirstflock-donations-embed      (Python SDK)
+#   - @1st-flock/donations-sdk         (browser web component)
+#   - @1st-flock/donations-sdk-react   (React wrapper)
+#   - @1st-flock/donations-sdk-node    (server-side Node SDK)
+#   - onefirstflock-donations-sdk      (Python SDK)
 #
 # === SINGLE-PIPELINE-PER-RELEASE MODEL ===
 #
@@ -28,37 +28,37 @@
 #
 # - publish: 6 parallel registry publish jobs. Each `needs:` its
 #   security gate + the structural smoke. The React wrapper additionally
-#   `needs:` the donations-embed publish (peer-dep ordering — see the
-#   job for details). The donations-embed bundle additionally publishes
+#   `needs:` the donations-sdk publish (peer-dep ordering — see the
+#   job for details). The donations-sdk bundle additionally publishes
 #   to the public CDN object store (Plan 9A) so the IIFE bundle is
 #   reachable at the customer-visible CDN host on the same release tag.
 #   Tag-pushes only.
 #
 # - postpublish: pushes the Go-format subpath tag
-#   `go/donations-embed/vX.Y.Z` so proxy.golang.org can resolve the
+#   `go/donations-sdk/vX.Y.Z` so proxy.golang.org can resolve the
 #   nested-module version. Single job, runs only after publish:go.
 #
 # Tag formats:
 #   - vX.Y.Z              → fires the release pipeline (e.g. v1.0.0,
 #                           v1.2.3-rc.1, v2.0.0-alpha.5)
-#   - go/donations-embed/vX.Y.Z → auto-pushed by the postpublish job
+#   - go/donations-sdk/vX.Y.Z → auto-pushed by the postpublish job
 #                                 with `-o ci.skip` so it does NOT
 #                                 trigger a sub-pipeline. Defensive
 #                                 rule on `publish:go-tag` also blocks
-#                                 a tag matching `^go/donations-embed/v`
+#                                 a tag matching `^go/donations-sdk/v`
 #                                 from ever firing this stage.
 #
 # Required CI variables (operator must set once; mark as "Masked"):
 #   - NPM_TOKEN   — automation token from npmjs.com (publish scope =
 #                   @1st-flock). Used by the three node:* publish jobs.
 #   - PYPI_TOKEN  — token from pypi.org (scope =
-#                   onefirstflock-donations-embed). Used by the python
+#                   onefirstflock-donations-sdk). Used by the python
 #                   publish job. MUST be account-scoped for the first
 #                   publish (PyPI scoped tokens require the project to
 #                   already exist on the index).
 #   - CLOUDFLARE_API_TOKEN — edge-platform API token scoped to R2
-#                   object-write on the `donations-embed-cdn` bucket.
-#                   Used by `publish:r2:donations-embed`. See
+#                   object-write on the `donations-sdk-cdn` bucket.
+#                   Used by `publish:r2:donations-sdk`. See
 #                   docs/operators/r2-publish-setup.md for how to mint
 #                   this token (least-privilege scope only — no Workers
 #                   deploy, no Zone DNS, no Account: read).
@@ -100,8 +100,8 @@ default:
 # Node — pnpm install, typecheck, lint, test, build for all 3 packages.
 # The packages are a pnpm workspace; the root package.json has scripts
 # that fan out via `pnpm -r`. We always build before running tests
-# (donations-embed-react's integration test imports the built dist of
-# donations-embed-node, and donations-embed-node's bundle-size test
+# (donations-sdk-react's integration test imports the built dist of
+# donations-sdk-node, and donations-sdk-node's bundle-size test
 # inspects its own dist/).
 test:node:
   stage: test
@@ -119,9 +119,9 @@ test:node:
     paths:
       - .pnpm-store/
       - node_modules/
-      - node/donations-embed/node_modules/
-      - node/donations-embed-react/node_modules/
-      - node/donations-embed-node/node_modules/
+      - node/donations-sdk/node_modules/
+      - node/donations-sdk-react/node_modules/
+      - node/donations-sdk-node/node_modules/
     policy: pull-push
   before_script:
     - apk add --no-cache git python3 make g++
@@ -130,8 +130,8 @@ test:node:
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
-    # Build BEFORE typecheck — workspace siblings (e.g. donations-embed-react
-    # importing donations-embed) resolve via package.json `types` →
+    # Build BEFORE typecheck — workspace siblings (e.g. donations-sdk-react
+    # importing donations-sdk) resolve via package.json `types` →
     # `./dist/index.d.ts`, which only exists after build. Same for the react
     # integration test that imports the node SDK and the bundle-size check
     # that stats its own dist/.
@@ -148,7 +148,7 @@ test:node:
     - <<: *tag_release
 
 # Python — uv-managed venv, ruff + pytest.
-# All install + test steps run in `script` so the `cd python/donations-embed`
+# All install + test steps run in `script` so the `cd python/donations-sdk`
 # persists. GitLab runs `before_script` and `script` in separate shell
 # sessions and cwd resets between them.
 test:python:
@@ -164,7 +164,7 @@ test:python:
     - apk add --no-cache git curl bash
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    - cd python/donations-embed
+    - cd python/donations-sdk
     - uv venv
     - uv pip install -e ".[dev]"
     - source .venv/bin/activate
@@ -291,7 +291,7 @@ smoke:e2e:full:
 # CDN-publish dry-run (Plan 9A)
 # ---------------------------------------------------------------------------
 #
-# Runs on MR + main pushes that touch the donations-embed bundle / its
+# Runs on MR + main pushes that touch the donations-sdk bundle / its
 # build scripts. Builds the bundle, runs the SRI + SBOM scripts, and
 # verifies that all four files the real publish job will upload exist
 # at non-zero sizes with parseable hashes — WITHOUT actually contacting
@@ -311,12 +311,12 @@ test:r2-publish:dry-run:
     paths:
       - .pnpm-store/
       - node_modules/
-      - node/donations-embed/node_modules/
+      - node/donations-sdk/node_modules/
     policy: pull
   before_script:
     # ``openssl`` is required for the SRI cross-check below (sha384 dgst).
     # Without it the dry-run failed at the SRI assertion with exit code
-    # 127 ("openssl: not found"). The publish:r2:donations-embed job at
+    # 127 ("openssl: not found"). The publish:r2:donations-sdk job at
     # the bottom of this file already installs it on the same image.
     - apk add --no-cache git python3 make g++ openssl
     - npm install -g pnpm@9
@@ -327,7 +327,7 @@ test:r2-publish:dry-run:
     # Reuse the same pre-flight the real job runs. Build the bundle, then
     # generate the SRI manifest + SBOM via the same scripts the security
     # gate invokes.
-    - cd node/donations-embed
+    - cd node/donations-sdk
     - pnpm build
     - pnpm sri
     - pnpm sbom
@@ -341,16 +341,16 @@ test:r2-publish:dry-run:
     # checking the FILES, not the version-string fidelity.
     - |
       set -e
-      VERSION="$(node -p "require('./node/donations-embed/package.json').version")"
+      VERSION="$(node -p "require('./node/donations-sdk/package.json').version")"
       echo "[dry-run] manifest version: ${VERSION} (no tag pushed)"
 
       # Stage the four upload candidates with the customer-visible names
       # the Worker contract expects.
       mkdir -p ci-artifacts/r2-upload-dry-run
-      cp node/donations-embed/dist/index.iife.global.js          ci-artifacts/r2-upload-dry-run/donations-embed.js
-      cp node/donations-embed/dist/index.iife.global.js.map      ci-artifacts/r2-upload-dry-run/donations-embed.js.map
-      cp node/donations-embed/dist/sri.json                      "ci-artifacts/r2-upload-dry-run/sri-v${VERSION}.json"
-      cp node/donations-embed/dist/sbom.json                     "ci-artifacts/r2-upload-dry-run/sbom-v${VERSION}.json"
+      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload-dry-run/donations-sdk.js
+      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload-dry-run/donations-sdk.js.map
+      cp node/donations-sdk/dist/sri.json                      "ci-artifacts/r2-upload-dry-run/sri-v${VERSION}.json"
+      cp node/donations-sdk/dist/sbom.json                     "ci-artifacts/r2-upload-dry-run/sbom-v${VERSION}.json"
 
       assert_uploadable() {
         local f="$1"
@@ -368,8 +368,8 @@ test:r2-publish:dry-run:
         sha="$(sha256sum "${f}" | awk '{print $1}')"
         echo "[dry-run] OK    sha256=${sha}  size=${size}  ${f}"
       }
-      assert_uploadable "ci-artifacts/r2-upload-dry-run/donations-embed.js"
-      assert_uploadable "ci-artifacts/r2-upload-dry-run/donations-embed.js.map"
+      assert_uploadable "ci-artifacts/r2-upload-dry-run/donations-sdk.js"
+      assert_uploadable "ci-artifacts/r2-upload-dry-run/donations-sdk.js.map"
       assert_uploadable "ci-artifacts/r2-upload-dry-run/sri-v${VERSION}.json"
       assert_uploadable "ci-artifacts/r2-upload-dry-run/sbom-v${VERSION}.json"
 
@@ -377,8 +377,8 @@ test:r2-publish:dry-run:
       # hash of the bundle bytes. This is what `sri-verify` does in the
       # security stage; we mirror it here so a broken SRI generation gets
       # caught on the MR rather than after a tag push.
-      EXPECTED="$(node -p "JSON.parse(require('fs').readFileSync('node/donations-embed/dist/sri.json','utf8')).integrity")"
-      ACTUAL="sha384-$(openssl dgst -sha384 -binary node/donations-embed/dist/index.iife.global.js | openssl base64 -A)"
+      EXPECTED="$(node -p "JSON.parse(require('fs').readFileSync('node/donations-sdk/dist/sri.json','utf8')).integrity")"
+      ACTUAL="sha384-$(openssl dgst -sha384 -binary node/donations-sdk/dist/index.iife.global.js | openssl base64 -A)"
       if [ "${EXPECTED}" != "${ACTUAL}" ]; then
         echo "[dry-run] ERROR: SRI manifest does not match bundle bytes" >&2
         echo "  expected: ${EXPECTED}" >&2
@@ -388,11 +388,11 @@ test:r2-publish:dry-run:
       echo "[dry-run] OK    SRI manifest matches bundle bytes"
 
       # Print what WOULD be uploaded so a reviewer can eyeball the keys.
-      echo "[dry-run] would upload to bucket=donations-embed-cdn under prefix=donations-embed/"
-      echo "[dry-run]   donations-embed/v${VERSION}/donations-embed.js"
-      echo "[dry-run]   donations-embed/v${VERSION}/donations-embed.js.map"
-      echo "[dry-run]   donations-embed/sri/v${VERSION}.json"
-      echo "[dry-run]   donations-embed/sbom/v${VERSION}.json"
+      echo "[dry-run] would upload to bucket=donations-sdk-cdn under prefix=donations-sdk/"
+      echo "[dry-run]   donations-sdk/v${VERSION}/donations-sdk.js"
+      echo "[dry-run]   donations-sdk/v${VERSION}/donations-sdk.js.map"
+      echo "[dry-run]   donations-sdk/sri/v${VERSION}.json"
+      echo "[dry-run]   donations-sdk/sbom/v${VERSION}.json"
       echo "[dry-run] (alias /v<MAJOR>.txt is intentionally NOT touched — manual promote)"
   artifacts:
     when: always
@@ -400,12 +400,12 @@ test:r2-publish:dry-run:
       - ci-artifacts/r2-upload-dry-run/
     expire_in: 30 days
   rules:
-    # Run on MRs that touch the donations-embed bundle, its build scripts,
+    # Run on MRs that touch the donations-sdk bundle, its build scripts,
     # the dist generation pipeline, or this CI file itself.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
-        - "node/donations-embed/**/*"
-        - "node/donations-embed/scripts/**/*"
+        - "node/donations-sdk/**/*"
+        - "node/donations-sdk/scripts/**/*"
         - "package.json"
         - "pnpm-workspace.yaml"
         - "pnpm-lock.yaml"
@@ -414,8 +414,8 @@ test:r2-publish:dry-run:
     # against accidental merges that break the publish path on a tag.
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
-        - "node/donations-embed/**/*"
-        - "node/donations-embed/scripts/**/*"
+        - "node/donations-sdk/**/*"
+        - "node/donations-sdk/scripts/**/*"
         - "package.json"
         - "pnpm-workspace.yaml"
         - "pnpm-lock.yaml"
@@ -476,39 +476,39 @@ test:r2-publish:dry-run:
     # Build all workspace packages once up-front in topological order.
     # Several gates need the built dist (repro-build runs `pnpm build`
     # again per package; sri-verify, sbom-verify, tarball-audit all
-    # inspect dist/). Cross-package type lookups in donations-embed-react
+    # inspect dist/). Cross-package type lookups in donations-sdk-react
     # also resolve via package.json `types` → `./dist/index.d.ts`,
     # which only exists after build.
     - pnpm -r build
 
-security:node:donations-embed:
+security:node:donations-sdk:
   extends: .security_node_base
   needs:
     - test:node
   script:
-    - bash ci/security-gates.sh node/donations-embed
+    - bash ci/security-gates.sh node/donations-sdk
   rules:
     - <<: *tag_release
 
-security:node:donations-embed-react:
+security:node:donations-sdk-react:
   extends: .security_node_base
   needs:
     - test:node
   script:
-    - bash ci/security-gates.sh node/donations-embed-react
+    - bash ci/security-gates.sh node/donations-sdk-react
   rules:
     - <<: *tag_release
 
-security:node:donations-embed-node:
+security:node:donations-sdk-node:
   extends: .security_node_base
   needs:
     - test:node
   script:
-    - bash ci/security-gates.sh node/donations-embed-node
+    - bash ci/security-gates.sh node/donations-sdk-node
   rules:
     - <<: *tag_release
 
-security:python:donations-embed:
+security:python:donations-sdk:
   stage: security
   image: public.ecr.aws/docker/library/python:3.13-alpine
   needs:
@@ -529,9 +529,9 @@ security:python:donations-embed:
         | tar -xz -C /usr/local/bin gitleaks && gitleaks version
     # Auto-bump manifest from tag (see .security_node_base for rationale).
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
-    - cd python/donations-embed && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
+    - cd python/donations-sdk && uv venv && uv pip install -e ".[dev]" && cd "${CI_PROJECT_DIR}"
   script:
-    - bash ci/security-gates.sh python/donations-embed
+    - bash ci/security-gates.sh python/donations-sdk
   rules:
     - <<: *tag_release
 
@@ -541,7 +541,7 @@ security:python:donations-embed:
 #
 # Five parallel publish jobs. Each `needs:` its package's security gate
 # AND the structural smoke. The React wrapper additionally `needs:` the
-# donations-embed publish to land first (peer-dep ordering).
+# donations-sdk publish to land first (peer-dep ordering).
 
 # --- Node packages -> npm ---
 
@@ -559,13 +559,13 @@ security:python:donations-embed:
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
 
-publish:node:donations-embed:
+publish:node:donations-sdk:
   extends: .publish_node_base
   needs:
-    - security:node:donations-embed
+    - security:node:donations-sdk
     - smoke:e2e:structural
   script:
-    - cd node/donations-embed
+    - cd node/donations-sdk
     # NPM_TOKEN is set as a Masked + Protected CI variable in the project's
     # CI/CD settings. The .npmrc is local to this job and never committed.
     - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
@@ -575,23 +575,23 @@ publish:node:donations-embed:
   rules:
     - <<: *tag_release
 
-# --- donations-embed bundle -> public CDN object store (Plan 9A) ---
+# --- donations-sdk bundle -> public CDN object store (Plan 9A) ---
 #
-# The donations-embed IIFE bundle is loaded at runtime by host pages from
+# The donations-sdk IIFE bundle is loaded at runtime by host pages from
 # the public CDN host (`embed.1stflock.com` and the per-environment
 # payments hosts). The CDN is fronted by an edge worker that serves four
-# objects per release out of the `donations-embed-cdn` object store:
+# objects per release out of the `donations-sdk-cdn` object store:
 #
-#   donations-embed/v<X.Y.Z>/donations-embed.js
-#   donations-embed/v<X.Y.Z>/donations-embed.js.map
-#   donations-embed/sri/v<X.Y.Z>.json
-#   donations-embed/sbom/v<X.Y.Z>.json
+#   donations-sdk/v<X.Y.Z>/donations-sdk.js
+#   donations-sdk/v<X.Y.Z>/donations-sdk.js.map
+#   donations-sdk/sri/v<X.Y.Z>.json
+#   donations-sdk/sbom/v<X.Y.Z>.json
 #
 # This job uploads those four objects on every release tag, AFTER the
 # security gate has signed off the bundle bytes (gitleaks + license +
 # path-leak + vendor-leak + vuln-scan + repro-build + sri + sbom +
 # tarball-audit + tag-version-match). It does NOT touch
-# `donations-embed/latest/v<MAJOR>.txt` — that alias controls which
+# `donations-sdk/latest/v<MAJOR>.txt` — that alias controls which
 # version the `/v1.js` shorthand resolves to, and alias promotion stays
 # manual per the operator runbook (atomic-promote step is human-gated
 # behind the canary / rollout window).
@@ -607,7 +607,7 @@ publish:node:donations-embed:
 #     via `npm install -g wrangler` on the same node:25-alpine image used
 #     by the other node publish jobs to keep the toolchain consistent.
 #   - The bundle filename emitted by tsup is `index.iife.global.js`. The
-#     Worker contract names the object `donations-embed.js`, so we copy
+#     Worker contract names the object `donations-sdk.js`, so we copy
 #     the bundle to that filename right before the upload.
 #   - We log the SHA-256 of every uploaded blob so the operator can
 #     cross-reference against the SRI manifest if a smoke check fails.
@@ -616,14 +616,14 @@ publish:node:donations-embed:
 #     the job fails fast at the head of the script if either is unset.
 #
 # Verification (post-tag-push, operator-side):
-#   curl -fsSI "https://embed.1stflock.com/v${VERSION}/donations-embed.js"
+#   curl -fsSI "https://embed.1stflock.com/v${VERSION}/donations-sdk.js"
 #   curl -fsSI "https://embed.1stflock.com/sri/v${VERSION}.json"
 #
 # See docs/operators/r2-publish-setup.md for the full operator setup.
-publish:r2:donations-embed:
+publish:r2:donations-sdk:
   extends: .publish_node_base
   needs:
-    - security:node:donations-embed
+    - security:node:donations-sdk
     - smoke:e2e:structural
   variables:
     # wrangler config — `wrangler r2 object put` reads CLOUDFLARE_API_TOKEN
@@ -631,8 +631,8 @@ publish:r2:donations-embed:
     # WRANGLER_SEND_METRICS=false to keep the runner from phoning home
     # with usage telemetry.
     WRANGLER_SEND_METRICS: "false"
-    R2_BUCKET: "donations-embed-cdn"
-    R2_KEY_PREFIX: "donations-embed"
+    R2_BUCKET: "donations-sdk-cdn"
+    R2_KEY_PREFIX: "donations-sdk"
   script:
     # 1. Sanity-check that both required CI variables are set. Fail fast
     #    with a clear error rather than letting wrangler emit a generic
@@ -647,7 +647,7 @@ publish:r2:donations-embed:
     #    repeating it keeps this job self-contained (so a manual re-run
     #    after a transient upload failure doesn't depend on artifact
     #    retention windows).
-    - cd node/donations-embed
+    - cd node/donations-sdk
     - pnpm build
     - pnpm sri
     - pnpm sbom
@@ -668,7 +668,7 @@ publish:r2:donations-embed:
     - |
       set -e
       # Strip the leading `v` from the tag (e.g. v1.2.3 → 1.2.3). The R2
-      # key shape is `donations-embed/v<VERSION>/...`, so we re-add the
+      # key shape is `donations-sdk/v<VERSION>/...`, so we re-add the
       # `v` prefix when building keys; carrying around just the bare
       # version makes the substitution explicit.
       VERSION="${CI_COMMIT_TAG#v}"
@@ -676,13 +676,13 @@ publish:r2:donations-embed:
 
       # Stage the four upload objects with the customer-visible filenames
       # the Worker expects. tsup emits `index.iife.global.js`; the Worker
-      # serves it as `donations-embed.js`. We copy (don't rename) so the
+      # serves it as `donations-sdk.js`. We copy (don't rename) so the
       # original artifact stays in place for any downstream consumer.
       mkdir -p ci-artifacts/r2-upload
-      cp node/donations-embed/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-embed.js
-      cp node/donations-embed/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-embed.js.map
-      cp node/donations-embed/dist/sri.json                      "ci-artifacts/r2-upload/sri-v${VERSION}.json"
-      cp node/donations-embed/dist/sbom.json                     "ci-artifacts/r2-upload/sbom-v${VERSION}.json"
+      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-sdk.js
+      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-sdk.js.map
+      cp node/donations-sdk/dist/sri.json                      "ci-artifacts/r2-upload/sri-v${VERSION}.json"
+      cp node/donations-sdk/dist/sbom.json                     "ci-artifacts/r2-upload/sbom-v${VERSION}.json"
 
       # Hash every staged object so the upload log records what we
       # *intended* to send. The bundle hash also appears in dist/sri.json,
@@ -715,8 +715,8 @@ publish:r2:donations-embed:
         etag="$(grep -oE 'etag[:=]?[[:space:]]*"?[a-f0-9]{32}"?' "/tmp/r2-upload-$(basename "${r2_key}").log" | head -n1 || true)"
         echo "[publish:r2]   stored — ${etag:-etag-not-parsed}"
       }
-      upload_object "ci-artifacts/r2-upload/donations-embed.js"      "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js"     "application/javascript; charset=utf-8"
-      upload_object "ci-artifacts/r2-upload/donations-embed.js.map"  "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js.map" "application/json; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-sdk.js"      "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js"     "application/javascript; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-sdk.js.map"  "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js.map" "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sri-v${VERSION}.json"    "${R2_KEY_PREFIX}/sri/v${VERSION}.json"               "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sbom-v${VERSION}.json"   "${R2_KEY_PREFIX}/sbom/v${VERSION}.json"              "application/json; charset=utf-8"
 
@@ -730,23 +730,23 @@ publish:r2:donations-embed:
   rules:
     - <<: *tag_release
 
-# IMPORTANT: this job MUST wait for publish:node:donations-embed to land
+# IMPORTANT: this job MUST wait for publish:node:donations-sdk to land
 # before publishing. The wrapper has
-# `peerDependencies: { "@1st-flock/donations-embed": "^1.0.0" }`, so if
+# `peerDependencies: { "@1st-flock/donations-sdk": "^1.0.0" }`, so if
 # the React wrapper publishes first, customers installing it in the
-# ~10-second window before donations-embed lands hit an unsatisfied peer
+# ~10-second window before donations-sdk lands hit an unsatisfied peer
 # dep. The explicit `needs:` ordering makes that race impossible.
-publish:node:donations-embed-react:
+publish:node:donations-sdk-react:
   extends: .publish_node_base
   needs:
-    - security:node:donations-embed-react
+    - security:node:donations-sdk-react
     - smoke:e2e:structural
-    - publish:node:donations-embed
+    - publish:node:donations-sdk
   script:
-    # Build the peer (donations-embed) first so any workspace deps the
+    # Build the peer (donations-sdk) first so any workspace deps the
     # React wrapper resolves at build time exist on disk.
-    - cd node/donations-embed && pnpm build && cd "${CI_PROJECT_DIR}"
-    - cd node/donations-embed-react
+    - cd node/donations-sdk && pnpm build && cd "${CI_PROJECT_DIR}"
+    - cd node/donations-sdk-react
     - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     - pnpm build
     - pnpm publish --access public --no-git-checks
@@ -754,13 +754,13 @@ publish:node:donations-embed-react:
   rules:
     - <<: *tag_release
 
-publish:node:donations-embed-node:
+publish:node:donations-sdk-node:
   extends: .publish_node_base
   needs:
-    - security:node:donations-embed-node
+    - security:node:donations-sdk-node
     - smoke:e2e:structural
   script:
-    - cd node/donations-embed-node
+    - cd node/donations-sdk-node
     - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     - pnpm build
     - pnpm publish --access public --no-git-checks
@@ -770,11 +770,11 @@ publish:node:donations-embed-node:
 
 # --- Python -> PyPI ---
 
-publish:python:donations-embed:
+publish:python:donations-sdk:
   stage: publish
   image: public.ecr.aws/docker/library/python:3.13-alpine
   needs:
-    - security:python:donations-embed
+    - security:python:donations-sdk
     - smoke:e2e:structural
   before_script:
     - apk add --no-cache git curl bash
@@ -784,7 +784,7 @@ publish:python:donations-embed:
     - 'test -n "${CI_COMMIT_TAG:-}" && bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}" || echo "[bump] no CI_COMMIT_TAG, skipping"'
     - python3 -m pip install --upgrade build twine
   script:
-    - cd python/donations-embed
+    - cd python/donations-sdk
     - python3 -m build
     # TWINE_USERNAME is the literal string `__token__` for PyPI tokens;
     # TWINE_PASSWORD is the actual PYPI_TOKEN CI variable. Both come
