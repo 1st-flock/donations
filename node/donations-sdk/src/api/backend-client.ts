@@ -60,6 +60,24 @@ export interface EmbedTax {
 	deductible: boolean;
 }
 
+/**
+ * Per-method donor-facing availability flags. The embed widget MUST
+ * hide the corresponding payment-method tab when the flag is false.
+ * NMI underwrites card and ACH independently — card boards
+ * immediately at merchant boarding; ACH flips later after a separate
+ * underwriting cycle on the bank side. Donors who try to pay via a
+ * method that hasn't activated would hit a processor error at submit
+ * time, so the option must not be surfaced until the flag is true.
+ *
+ * Optional for backward-compat with older backend versions that
+ * predate the split. When undefined, callers should treat both
+ * methods as accepted (legacy single-channel behavior).
+ */
+export interface EmbedPaymentMethods {
+	card: boolean;
+	ach: boolean;
+}
+
 export interface EmbedConfig {
 	organization: EmbedOrg;
 	theme: Record<string, unknown>;
@@ -76,6 +94,7 @@ export interface EmbedConfig {
 	rates: EmbedRates;
 	card_tokenization_public_key: string;
 	tax: EmbedTax;
+	payment_methods?: EmbedPaymentMethods;
 }
 
 export interface SessionCreateInput {

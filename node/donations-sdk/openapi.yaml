@@ -1496,6 +1496,26 @@ components:
           type: [integer, 'null']
           minimum: 0
 
+    PaymentMethods:
+      type: object
+      additionalProperties: false
+      required: [card, ach]
+      description: |
+        Per-method donor-facing availability flags. The embed widget MUST
+        hide the corresponding payment-method tab when the flag is false.
+        Card and ACH activate independently inside NMI — card boards
+        immediately at merchant boarding; ACH flips later after a
+        separate underwriting cycle. Donors who try to pay via an
+        inactive method would hit a processor error at submit time, so
+        the option must not be surfaced until the flag is true.
+      properties:
+        card:
+          type: boolean
+          description: True iff the org's card processor is live.
+        ach:
+          type: boolean
+          description: True iff the org's check/ACH processor is live.
+
     EmbedConfigResponse:
       type: object
       additionalProperties: false
@@ -1508,6 +1528,7 @@ components:
         - rates
         - card_tokenization_public_key
         - tax
+        - payment_methods
       properties:
         organization: { $ref: '#/components/schemas/Org' }
         theme:
@@ -1531,6 +1552,8 @@ components:
           type: string
           description: Tokenization public key for the embedded card form.
         tax: { $ref: '#/components/schemas/Tax' }
+        payment_methods:
+          $ref: '#/components/schemas/PaymentMethods'
 
     SessionCreateRequest:
       type: object

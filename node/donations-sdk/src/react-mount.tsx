@@ -90,10 +90,36 @@ export function embedConfigToDonationPageInfo(
 	config: EmbedConfig,
 	overrides: Partial<DonationPageInfo> = {},
 ): DonationPageInfo {
+	// Per-method availability from the backend's
+	// ``MerchantAccount.card_enabled`` / ``.ach_enabled`` columns. The
+	// donations API returns these inside ``payment_methods`` on
+	// ``EmbedConfigResponse``. We surface them as ``accept_card`` /
+	// ``accept_ach`` on the shared lib's ``DonationPageInfo`` so the
+	// inner ``PaymentMethodSelector`` can hide whichever tab is not
+	// live for this merchant.
+	//
+	// Older backend versions that predate the split won't return the
+	// ``payment_methods`` field. Default both to true in that case so
+	// the embed continues to render exactly like before (single-channel
+	// gated only by ``donations_enabled``).
+	//
+	// NOTE on the ``as DonationPageInfo`` cast — the
+	// ``@1st-flock/donations`` package this SDK pins (^1.1.0) does not
+	// yet declare the ``accept_card`` / ``accept_ach`` properties on
+	// ``DonationPageInfo``; the workspace lib has them. After that lib
+	// publishes a new version with the fields added and the pin here
+	// is bumped, the cast can be removed. The runtime payload is
+	// already correct — the inner ``PaymentMethodSelector`` reads
+	// these properties through the same shared lib once it bumps.
+	const acceptCard = config.payment_methods?.card ?? true;
+	const acceptAch = config.payment_methods?.ach ?? true;
 	return {
 		church_id: config.organization.id,
 		church_name: config.organization.name,
 		donations_enabled: true,
+		// Forward through `as DonationPageInfo` — see NOTE above.
+		accept_card: acceptCard,
+		accept_ach: acceptAch,
 		allow_guest_donations: true,
 		allow_anonymous_donations: true,
 		allow_donor_covered_fees: true,
@@ -121,7 +147,7 @@ export function embedConfigToDonationPageInfo(
 		})),
 		processor_public_key: config.card_tokenization_public_key,
 		...overrides,
-	};
+	} as DonationPageInfo;
 }
 
 // ---------------------------------------------------------------------------
