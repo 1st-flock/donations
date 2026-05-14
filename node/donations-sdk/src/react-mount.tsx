@@ -102,22 +102,12 @@ export function embedConfigToDonationPageInfo(
 	// ``payment_methods`` field. Default both to true in that case so
 	// the embed continues to render exactly like before (single-channel
 	// gated only by ``donations_enabled``).
-	//
-	// NOTE on the ``as DonationPageInfo`` cast — the
-	// ``@1st-flock/donations`` package this SDK pins (^1.1.0) does not
-	// yet declare the ``accept_card`` / ``accept_ach`` properties on
-	// ``DonationPageInfo``; the workspace lib has them. After that lib
-	// publishes a new version with the fields added and the pin here
-	// is bumped, the cast can be removed. The runtime payload is
-	// already correct — the inner ``PaymentMethodSelector`` reads
-	// these properties through the same shared lib once it bumps.
 	const acceptCard = config.payment_methods?.card ?? true;
 	const acceptAch = config.payment_methods?.ach ?? true;
 	return {
 		church_id: config.organization.id,
 		church_name: config.organization.name,
 		donations_enabled: true,
-		// Forward through `as DonationPageInfo` — see NOTE above.
 		accept_card: acceptCard,
 		accept_ach: acceptAch,
 		allow_guest_donations: true,
@@ -147,7 +137,7 @@ export function embedConfigToDonationPageInfo(
 		})),
 		processor_public_key: config.card_tokenization_public_key,
 		...overrides,
-	} as DonationPageInfo;
+	};
 }
 
 // ---------------------------------------------------------------------------
