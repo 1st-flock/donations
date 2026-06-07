@@ -1,2 +1,7 @@
 packages:
   - "node/*"
+allowBuilds:
+  '@biomejs/biome': set this to true or false
+  '@parcel/watcher': set this to true or false
+  esbuild: set this to true or false
+  libxmljs2: set this to true or false

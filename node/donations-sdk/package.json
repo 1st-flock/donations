@@ -1,7 +1,7 @@
 {
 	"name": "@1st-flock/donations-embed",
 	"version": "1.2.0",
-	"description": "Embeddable browser donation flow web component for 1st Flock \u2014 registers <flock-donate>. Mounts the same React DonationFlow used by the public donate page so the SDK and the public page look and behave identically.",
+	"description": "Embeddable browser donation flow web component for 1st Flock — registers <flock-donate>. Mounts the same React DonationFlow used by the public donate page so the SDK and the public page look and behave identically.",
 	"type": "module",
 	"main": "./dist/index.js",
 	"module": "./dist/index.js",
@@ -71,13 +71,13 @@
 		"@types/node": "^25.0.0",
 		"@types/react": "^19.0.0",
 		"@types/react-dom": "^19.0.0",
-		"@vitest/coverage-v8": "^2.1.0",
+		"@vitest/coverage-v8": "^4.1.8",
 		"happy-dom": "^15.0.0",
 		"sirv": "^3.0.0",
 		"tailwindcss": "^4.0.0",
 		"tsup": "^8.0.0",
 		"typescript": "^5.0.0",
-		"vitest": "^2.0.0"
+		"vitest": "^4.1.8"
 	},
 	"keywords": [
 		"1stflock",
