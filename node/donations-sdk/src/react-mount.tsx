@@ -43,157 +43,6 @@ import type {
 } from "./api/backend-client.js";
 
 // ---------------------------------------------------------------------------
-// Turnstile bot-protection (invisible widget, one per page)
-// ---------------------------------------------------------------------------
-
-/**
- * Minimal Cloudflare Turnstile helper for the SDK context. Mirrors the
- * logic in the finance-app ``useTurnstile`` hook but as plain functions
- * so it can be called from the non-React confirm callbacks.
- *
- * The site key is read from the ``data-turnstile-site-key`` attribute on
- * the ``<flock-donate>`` element (set by the host page), falling back to
- * the ``EMBED_TURNSTILE_SITE_KEY`` constant baked at build time. When
- * neither is present the helper returns ``undefined`` (fail-open, same
- * as the backend with no secret configured).
- *
- * The widget is mounted invisible into a hidden div appended to
- * ``document.body``; it is shared across all ``<flock-donate>``
- * instances on the page.
- */
-
-declare global {
-	interface Window {
-		turnstile?: {
-			render: (
-				container: HTMLElement,
-				options: {
-					sitekey: string;
-					execution: "execute" | "render";
-					action?: string;
-					callback: (token: string) => void;
-					"error-callback": (code: string) => void;
-					"expired-callback": () => void;
-					size: "invisible";
-				},
-			) => string;
-			execute: (widgetId: string, opts?: { action?: string }) => void;
-			reset: (widgetId: string) => void;
-		};
-	}
-}
-
-const TURNSTILE_SCRIPT_SRC =
-	"https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const TURNSTILE_CONTAINER_ID = "flock-donate-turnstile-invisible";
-
-let _tsScriptPromise: Promise<void> | null = null;
-let _tsWidgetId: string | null = null;
-let _tsPending: Array<{
-	resolve: (t: string) => void;
-	reject: (e: Error) => void;
-}> = [];
-
-function _loadTurnstileScript(siteKey: string): Promise<void> {
-	if (_tsScriptPromise) return _tsScriptPromise;
-	if (typeof window === "undefined")
-		return Promise.reject(new Error("no window"));
-	if (window.turnstile) {
-		_ensureTsWidget(siteKey);
-		_tsScriptPromise = Promise.resolve();
-		return _tsScriptPromise;
-	}
-	_tsScriptPromise = new Promise<void>((resolve, reject) => {
-		const existing = document.querySelector(
-			`script[src="${TURNSTILE_SCRIPT_SRC}"]`,
-		) as HTMLScriptElement | null;
-		if (existing) {
-			existing.addEventListener("load", () => {
-				_ensureTsWidget(siteKey);
-				resolve();
-			});
-			existing.addEventListener("error", () =>
-				reject(new Error("Turnstile script load failed")),
-			);
-			return;
-		}
-		const s = document.createElement("script");
-		s.src = TURNSTILE_SCRIPT_SRC;
-		s.async = true;
-		s.addEventListener("load", () => {
-			_ensureTsWidget(siteKey);
-			resolve();
-		});
-		s.addEventListener("error", () => {
-			_tsScriptPromise = null;
-			reject(new Error("Turnstile script load failed"));
-		});
-		document.head.appendChild(s);
-	});
-	return _tsScriptPromise;
-}
-
-function _ensureTsWidget(siteKey: string): void {
-	if (_tsWidgetId !== null) return;
-	if (!window.turnstile) return;
-	let container = document.getElementById(
-		TURNSTILE_CONTAINER_ID,
-	) as HTMLElement | null;
-	if (!container) {
-		container = document.createElement("div");
-		container.id = TURNSTILE_CONTAINER_ID;
-		container.style.cssText =
-			"position:absolute;width:0;height:0;overflow:hidden;";
-		document.body.appendChild(container);
-	}
-	_tsWidgetId = window.turnstile.render(container, {
-		sitekey: siteKey,
-		execution: "execute",
-		action: "donation-charge",
-		size: "invisible",
-		callback: (token) => {
-			const pending = _tsPending.splice(0);
-			for (const p of pending) p.resolve(token);
-			if (_tsWidgetId !== null) window.turnstile?.reset(_tsWidgetId);
-		},
-		"error-callback": (code) => {
-			const pending = _tsPending.splice(0);
-			for (const p of pending)
-				p.reject(new Error(`Turnstile challenge failed: ${code}`));
-			if (_tsWidgetId !== null) window.turnstile?.reset(_tsWidgetId);
-		},
-		"expired-callback": () => {
-			const pending = _tsPending.splice(0);
-			for (const p of pending) p.reject(new Error("Turnstile token expired"));
-			if (_tsWidgetId !== null) window.turnstile?.reset(_tsWidgetId);
-		},
-	});
-}
-
-/**
- * Obtain a fresh Turnstile token. Returns ``undefined`` when no site key
- * is available (dev / unconfigured). The token is single-use — the
- * widget auto-resets after firing the callback.
- */
-async function getTurnstileToken(
-	siteKey: string | undefined,
-): Promise<string | undefined> {
-	if (!siteKey) return undefined;
-	try {
-		await _loadTurnstileScript(siteKey);
-	} catch {
-		return undefined;
-	}
-	if (!window.turnstile || !_tsWidgetId) return undefined;
-	return new Promise<string>((resolve, reject) => {
-		_tsPending.push({ resolve, reject });
-		if (_tsWidgetId) {
-			window.turnstile!.execute(_tsWidgetId, { action: "donation-charge" });
-		}
-	});
-}
-
-// ---------------------------------------------------------------------------
 // Theme handling
 // ---------------------------------------------------------------------------
 
@@ -362,7 +211,6 @@ function buildOnCreateDonation(
 	config: EmbedConfig,
 	sessionRef: { id: string | null },
 	donorOverrides: { isAnonymous?: boolean } = {},
-	turnstileSiteKey?: string | null,
 ): (data: CreateDonationData) => Promise<unknown> {
 	return async (data) => {
 		// 1. Reuse session if Plaid already opened one for ACH; otherwise
@@ -468,12 +316,7 @@ function buildOnCreateDonation(
 			};
 		}
 
-		// 5. Obtain a Turnstile token (fails open when unconfigured).
-		const turnstileToken = await getTurnstileToken(
-			turnstileSiteKey ?? undefined,
-		).catch(() => undefined);
-
-		// 6. Confirm the session.
+		// 5. Confirm the session.
 		const confirmed = await backend.confirmSession(sessionRef.id, {
 			donor: {
 				name: donorName,
@@ -486,7 +329,6 @@ function buildOnCreateDonation(
 			cover_fees: data.donor_covered_fees ?? false,
 			is_anonymous: isAnonymous,
 			payment,
-			...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
 		});
 
 		// Reset session ref so subsequent attempts (e.g. donor declines and
@@ -514,7 +356,6 @@ function buildOnCreateRecurringDonation(
 	config: EmbedConfig,
 	sessionRef: { id: string | null },
 	donorOverrides: { isAnonymous?: boolean } = {},
-	turnstileSiteKey?: string | null,
 ): (data: CreateRecurringDonationData) => Promise<unknown> {
 	return async (data) => {
 		if (!sessionRef.id) {
@@ -643,10 +484,6 @@ function buildOnCreateRecurringDonation(
 				"Anonymous donations cannot be recurring. Provide donor.email or set frequency to one-time.",
 			);
 		}
-		const turnstileToken = await getTurnstileToken(
-			turnstileSiteKey ?? undefined,
-		).catch(() => undefined);
-
 		const confirmed = await backend.confirmSession(sessionRef.id, {
 			donor: {
 				name: donorName,
@@ -661,7 +498,6 @@ function buildOnCreateRecurringDonation(
 			cover_fees: data.donor_covered_fees ?? false,
 			is_anonymous: false,
 			payment,
-			...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
 		});
 
 		sessionRef.id = null;
@@ -704,14 +540,6 @@ export interface MountOptions {
 	 * fund and hides for single-fund orgs.
 	 */
 	disableFundPicker?: boolean;
-	/**
-	 * Cloudflare Turnstile site key for the invisible bot-protection
-	 * widget. When provided, the SDK obtains a fresh challenge token on
-	 * every confirm call and sends it to the backend. When omitted
-	 * (local dev / unconfigured), the gate fails open — no widget is
-	 * rendered and no token is sent.
-	 */
-	turnstileSiteKey?: string | null;
 }
 
 export interface MountedFlow {
@@ -810,15 +638,11 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 											current.backend,
 											current.config,
 											sessionRef,
-											{},
-											current.turnstileSiteKey,
 										)}
 										onCreateRecurringDonation={buildOnCreateRecurringDonation(
 											current.backend,
 											current.config,
 											sessionRef,
-											{},
-											current.turnstileSiteKey,
 										)}
 									>
 										<DonationFlow
