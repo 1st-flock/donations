@@ -218,6 +218,14 @@ export class FlockDonate extends ReactiveElement {
 	@property({ attribute: "theme-color" })
 	themeColor: string | null = null;
 
+	// --- 19. turnstile-site-key — Cloudflare Turnstile site key for the
+	// invisible bot-protection widget. When set, the SDK renders an
+	// invisible widget and sends a challenge token with every confirm
+	// request so the backend can verify the donor is human. When omitted
+	// the backend gate fails open (no widget, no token required).
+	@property({ attribute: "turnstile-site-key" })
+	turnstileSiteKey: string | null = null;
+
 	// --- internal state ------------------------------------------------
 
 	/**
@@ -425,6 +433,7 @@ export class FlockDonate extends ReactiveElement {
 			// For now we only honor the disable case; restriction by
 			// fund-id list is a future enhancement.
 			disableFundPicker: this.funds === "",
+			turnstileSiteKey: this.turnstileSiteKey,
 		});
 	}
 
