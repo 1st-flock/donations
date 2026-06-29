@@ -31,6 +31,7 @@ import {
 	type PaymentMethodType,
 	type PlatformFees,
 } from "@1st-flock/donations";
+import type { TokenizeResult } from "@1st-flock/payments";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -198,13 +199,14 @@ function buildGetPlaidLinkToken(
  * against the embed cohort.
  *
  * Payment-method translation is the most consequential mapping:
- * - card  → confirm with `{ type: "card", card_token: <Collect.js token> }`
+ * - card  → confirm with `{ type: "card", card_token: <stored PM id> }`
  * - ach   → confirm with `{ type: "ach", bank_public_token, bank_account_id }`
  *
- * The React lib's `payment_token` field is overloaded — it's a string for
- * card (NMI Collect.js token) and undefined for ACH (which uses
- * `plaid_public_token` + `plaid_account_id` instead). We unpack both shapes
- * here to produce a typed `ConfirmPayment`.
+ * The React lib (v2) emits a structured `payment_tokenize_result`
+ * (`TokenizeResult`) for card — the processor payment-method id, the
+ * owning customer id, and masked last4/brand. ACH instead carries
+ * `plaid_public_token` + `plaid_account_id`. We unpack both shapes here to
+ * produce a typed `ConfirmPayment`.
  */
 function buildOnCreateDonation(
 	backend: BackendClient,
@@ -259,7 +261,7 @@ function buildOnCreateDonation(
 
 		// 4. Payment block. ACH path is identifiable by the presence of
 		//    plaid_public_token in the payload; everything else goes
-		//    through the card path with the Collect.js token.
+		//    through the card path with the tokenized Stax payment method.
 		const paymentMethodType: PaymentMethodType =
 			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
 				? "ach"
@@ -282,34 +284,22 @@ function buildOnCreateDonation(
 				bank_account_id: plaidAccountId,
 			};
 		} else {
-			const cardToken =
-				typeof data.payment_token === "string" ? data.payment_token : "";
-			if (!cardToken) {
-				throw new Error("Card confirm missing tokenized payment_token");
+			const tr = (data as { payment_tokenize_result?: TokenizeResult })
+				.payment_tokenize_result;
+			if (!tr?.id) {
+				throw new Error("Card confirm missing tokenized payment method");
 			}
-			const cardMeta = (
-				data as {
-					card_metadata?: {
-						last4?: string;
-						brand?: string;
-						exp_month?: number;
-						exp_year?: number;
-					};
-				}
-			).card_metadata;
 			payment = {
 				type: "card",
-				card_token: cardToken,
-				...(cardMeta?.last4 &&
-				cardMeta?.brand &&
-				cardMeta?.exp_month &&
-				cardMeta?.exp_year
+				card_token: tr.id,
+				processor_customer_id: tr.customer_id,
+				// The Stax browser token exposes last4 + brand but NOT expiry;
+				// the server recovers exp from the stored payment method.
+				...(tr.card_last_four && tr.card_brand
 					? {
 							card_metadata: {
-								last4: cardMeta.last4,
-								brand: cardMeta.brand,
-								exp_month: cardMeta.exp_month,
-								exp_year: cardMeta.exp_year,
+								last4: tr.card_last_four,
+								brand: tr.card_brand,
 							},
 						}
 					: {}),
@@ -415,43 +405,28 @@ function buildOnCreateRecurringDonation(
 				bank_account_id: plaidAccountId,
 			};
 		} else {
-			const cardToken =
-				typeof data.payment_token === "string" ? data.payment_token : "";
-			if (!cardToken) {
+			const tr = (data as { payment_tokenize_result?: TokenizeResult })
+				.payment_tokenize_result;
+			if (!tr?.id) {
 				throw new Error(
-					"Recurring card confirm missing tokenized payment_token",
+					"Recurring card confirm missing tokenized payment method",
 				);
 			}
-			const cardMeta = (
-				data as {
-					card_metadata?: {
-						last4?: string;
-						brand?: string;
-						exp_month?: number;
-						exp_year?: number;
-					};
-				}
-			).card_metadata;
-			if (
-				!cardMeta?.last4 ||
-				!cardMeta?.brand ||
-				!cardMeta?.exp_month ||
-				!cardMeta?.exp_year
-			) {
-				throw new Error(
-					"Recurring card confirm missing card_metadata (last4, brand, exp_month, exp_year). " +
-						"Update @1st-flock/donations to v1.1.3+ to capture the Collect.js lookupData.",
-				);
-			}
+			// Recurring always vaults the payment method; its id is
+			// authoritative. last4/brand are best-effort — the browser token
+			// has no expiry, so the server recovers exp from the stored PM.
 			payment = {
 				type: "card",
-				card_token: cardToken,
-				card_metadata: {
-					last4: cardMeta.last4,
-					brand: cardMeta.brand,
-					exp_month: cardMeta.exp_month,
-					exp_year: cardMeta.exp_year,
-				},
+				card_token: tr.id,
+				processor_customer_id: tr.customer_id,
+				...(tr.card_last_four && tr.card_brand
+					? {
+							card_metadata: {
+								last4: tr.card_last_four,
+								brand: tr.card_brand,
+							},
+						}
+					: {}),
 			};
 		}
 

@@ -15,20 +15,14 @@ importers:
   node/donations-sdk:
     dependencies:
       '@1st-flock/donations':
-        specifier: ^1.2.0
-        version: 1.2.0(9d5991eaac8e310311769e6b05744761)
+        specifier: ^2.0.0
+        version: 2.0.1(67f031b5bdf3e7029991f5e86dff1bd4)
       '@1st-flock/payments':
-        specifier: ^1.0.3
-        version: 1.0.3(@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@nmipayments/nmi-pay@1.0.1)(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        specifier: ^2.3.0
+        version: 2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@lit/context':
         specifier: ^1.1.6
         version: 1.1.6
-      '@nmipayments/nmi-pay':
-        specifier: ^1.0.0
-        version: 1.0.1
-      '@nmipayments/nmi-pay-react':
-        specifier: ^1.0.0
-        version: 1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-label':
         specifier: ^2.1.0
         version: 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -180,10 +174,10 @@ importers:
 
 packages:
 
-  '@1st-flock/donations@1.2.0':
-    resolution: {integrity: sha1-kMKP+WC5rb8TwVOz0V8RvYgPUPo=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/donations/-/@1st-flock/donations-1.2.0.tgz}
+  '@1st-flock/donations@2.0.1':
+    resolution: {integrity: sha1-ZSfI3WW+GlxIJaMrMrfOqQEWyNQ=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/donations/-/@1st-flock/donations-2.0.1.tgz}
     peerDependencies:
-      '@1st-flock/payments': ^1.0.0
+      '@1st-flock/payments': ^2.0.0
       '@radix-ui/react-label': ^2.0.0
       '@radix-ui/react-select': ^2.0.0
       '@radix-ui/react-slot': ^1.0.0
@@ -197,32 +191,14 @@ packages:
       react-dom: ^18.0.0 || ^19.0.0
       react-plaid-link: ^3.0.0
       tailwind-merge: ^2.0.0 || ^3.0.0
-    peerDependenciesMeta:
-      '@radix-ui/react-label':
-        optional: true
-      '@radix-ui/react-select':
-        optional: true
-      '@radix-ui/react-switch':
-        optional: true
-      '@radix-ui/react-tooltip':
-        optional: true
-      react-plaid-link:
-        optional: true
 
-  '@1st-flock/payments@1.0.3':
-    resolution: {integrity: sha1-yylvM/lAoU2McjC7c5AopONONvE=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/payments/-/@1st-flock/payments-1.0.3.tgz}
+  '@1st-flock/payments@2.3.0':
+    resolution: {integrity: sha1-WEkzRxetkHpl8+raBZuKIig82kk=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/payments/-/@1st-flock/payments-2.3.0.tgz}
     peerDependencies:
-      '@nmipayments/nmi-pay': ^1.0.0
-      '@nmipayments/nmi-pay-react': ^1.0.0
       '@radix-ui/react-label': ^2.0.0
       '@radix-ui/react-select': ^2.0.0
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      '@radix-ui/react-label':
-        optional: true
-      '@radix-ui/react-select':
-        optional: true
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
@@ -731,18 +707,6 @@ packages:
 
   '@lit/reactive-element@2.1.2':
     resolution: {integrity: sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==}
-
-  '@nmipayments/nmi-core@1.0.1':
-    resolution: {integrity: sha512-hHCQOfKQRwN7qTuZGg4pWOeGdVsLmVL8ldfM3H1DkWT7CoWiDlp47ryiwLix/CXcdy+SFlj6UZkMFfDP1mqcIQ==}
-
-  '@nmipayments/nmi-pay-react@1.0.1':
-    resolution: {integrity: sha512-KxJvgdJevbH2hhtn3wFICc60KXhXrclOnLjU3dalmZC1O2XZBVIARBdIIoWFXMFjTdCl90l0U94VT3Y2qtMFMA==}
-    peerDependencies:
-      react: '>=16.8.0 || ^19.0.0'
-      react-dom: '>=16.8.0 || ^19.0.0'
-
-  '@nmipayments/nmi-pay@1.0.1':
-    resolution: {integrity: sha512-vbnKjAJLFtteVmpSJWwW6MMxcC55givR80JH36yLkQmWhaSFlVVRNWxbiJUiJM7tUWPem6E8OmbxHdWXupZIJg==}
 
   '@npmcli/agent@3.0.0':
     resolution: {integrity: sha512-S79NdEgDQd/NGCay6TCoVzXSj74skRZIKJcpJjC5lOq34SZzyI6MqtiiWoiVWoVrTcGjNeC4ipbh1VIHlpfF5Q==}
@@ -2932,33 +2896,29 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@1.2.0(9d5991eaac8e310311769e6b05744761)':
+  '@1st-flock/donations@2.0.1(67f031b5bdf3e7029991f5e86dff1bd4)':
     dependencies:
-      '@1st-flock/payments': 1.0.3(@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@nmipayments/nmi-pay@1.0.1)(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@1st-flock/payments': 2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@radix-ui/react-select': 2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-slot': 1.2.4(@types/react@19.2.14)(react@19.2.5)
+      '@radix-ui/react-switch': 1.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@radix-ui/react-tooltip': 1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@tanstack/react-query': 5.100.6(react@19.2.5)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
       lucide-react: 0.469.0(react@19.2.5)
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
+      react-plaid-link: 3.6.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       tailwind-merge: 3.5.0
-    optionalDependencies:
+
+  '@1st-flock/payments@2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
+    dependencies:
       '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-select': 2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      '@radix-ui/react-switch': 1.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      '@radix-ui/react-tooltip': 1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      react-plaid-link: 3.6.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-
-  '@1st-flock/payments@1.0.3(@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@nmipayments/nmi-pay@1.0.1)(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
-    dependencies:
-      '@nmipayments/nmi-pay': 1.0.1
-      '@nmipayments/nmi-pay-react': 1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
-    optionalDependencies:
-      '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      '@radix-ui/react-select': 2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
 
   '@asamuzakjp/css-color@3.2.0':
     dependencies:
@@ -3293,18 +3253,6 @@ snapshots:
   '@lit/reactive-element@2.1.2':
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.5.1
-
-  '@nmipayments/nmi-core@1.0.1': {}
-
-  '@nmipayments/nmi-pay-react@1.0.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
-    dependencies:
-      '@nmipayments/nmi-pay': 1.0.1
-      react: 19.2.5
-      react-dom: 19.2.5(react@19.2.5)
-
-  '@nmipayments/nmi-pay@1.0.1':
-    dependencies:
-      '@nmipayments/nmi-core': 1.0.1
 
   '@npmcli/agent@3.0.0':
     dependencies:

@@ -144,22 +144,26 @@ export interface ConfirmRecurringSchedule {
 }
 
 /**
- * Masked card metadata captured by Collect.js's tokenize callback.
- * Required for the embed API to short-circuit billing-entry creation when
- * the same card is already in the donor's NMI customer vault. None of
- * these fields are PCI-restricted — they're the printed last4, network,
- * and expiration of the card.
+ * Masked card metadata captured at tokenization. Lets the embed API
+ * short-circuit billing-entry creation when the same card already exists
+ * in the donor's vault. None of these fields are PCI-restricted — the
+ * printed last4 + network (and expiry when available). The browser-side
+ * tokenized result does not expose card expiry, so exp is optional; the
+ * server recovers it from the stored payment method when omitted.
  */
 export interface ConfirmCardMetadata {
 	last4: string;
 	brand: string;
-	exp_month: number;
-	exp_year: number;
+	exp_month?: number;
+	exp_year?: number;
 }
 
 export interface ConfirmCardPayment {
 	type: "card";
+	/** Stored payment-method id (a vault handle), not a single-use token. */
 	card_token: string;
+	/** Merchant-scoped customer that owns the payment method. */
+	processor_customer_id?: string;
 	card_metadata?: ConfirmCardMetadata;
 }
 
