@@ -53,6 +53,14 @@ export interface EmbedRates {
 	ach_pct: number;
 	ach_fixed_cents: number;
 	ach_cap_cents?: number | null;
+	/**
+	 * 1st Flock platform fee, folded into the donor-covered-fees gross-up so
+	 * the embed shows and charges the same total as the donate modal +
+	 * /calculate-fees preview. Decimal fraction + integer cents (e.g. 0.01 =>
+	 * 1%, 20 => $0.20). Optional for wire back-compat with older API builds.
+	 */
+	platform_fee_pct?: number;
+	platform_fee_fixed_cents?: number;
 }
 
 export interface EmbedTax {

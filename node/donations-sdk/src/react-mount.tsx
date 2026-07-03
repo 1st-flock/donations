@@ -165,12 +165,13 @@ function buildGetPlatformFees(
 		ach_fee_percent: Number(config.rates.ach_pct) * 100,
 		ach_fee_fixed: config.rates.ach_fixed_cents / 100,
 		ach_fee_cap: (config.rates.ach_cap_cents ?? 0) / 100,
-		// Embed config doesn't expose platform_fee separately; the rates
-		// returned here already include the platform layer baked in (see
-		// AdminPricing in main-api). We therefore zero the platform_fee
-		// fields so the React fee-calc helper doesn't double-count.
-		platform_fee_percent: 0,
-		platform_fee_fixed: 0,
+		// The 1st Flock platform fee, sourced from the embed config (which
+		// now exposes it). Folding it into the cover-fees gross-up makes the
+		// embed show AND charge the same total as the donate modal +
+		// /calculate-fees preview (the server confirm applies the identical
+		// platform-fee gross-up). Decimal fraction -> PERCENT for the helper.
+		platform_fee_percent: Number(config.rates.platform_fee_pct ?? 0) * 100,
+		platform_fee_fixed: (config.rates.platform_fee_fixed_cents ?? 0) / 100,
 	});
 }
 
