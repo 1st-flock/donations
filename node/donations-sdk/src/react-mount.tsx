@@ -176,6 +176,38 @@ function buildGetPlatformFees(
 }
 
 /**
+ * Build the server-authoritative fee-preview callback the DonationFlow uses.
+ * Calls the LIVE, uncached /v1/embed/calculate-fees so the displayed total is
+ * the exact cent the server charges for this merchant's current rate — the
+ * fee UI does no client-side gross-up. This supersedes the config-rates path
+ * above (which is cached and would go stale on a merchant rate change).
+ */
+function buildGetFeePreview(
+	backend: BackendClient,
+): (
+	amountDollars: number,
+	coverFees: boolean,
+) => Promise<{
+	card: { grossCents: number; feeCents: number; netCents: number };
+	ach: { grossCents: number; feeCents: number; netCents: number };
+}> {
+	return async (amountDollars, coverFees) => {
+		const amountCents = Math.round(amountDollars * 100);
+		const res = await backend.calculateFees(amountCents, coverFees);
+		const map = (b: {
+			gross_cents: number;
+			fee_cents: number;
+			net_cents: number;
+		}) => ({
+			grossCents: b.gross_cents,
+			feeCents: b.fee_cents,
+			netCents: b.net_cents,
+		});
+		return { card: map(res.card), ach: map(res.ach) };
+	};
+}
+
+/**
  * Build a `getPlaidLinkToken` callback that calls
  * `POST /v1/embed/sessions` with `ach=true`. The session creation
  * endpoint returns the bank_link_token alongside the session id; we
@@ -458,6 +490,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 										churchId={pageInfo.church_id}
 										processorPublicKey={pageInfo.processor_public_key}
 										getPlatformFees={buildGetPlatformFees(current.config)}
+										getFeePreview={buildGetFeePreview(current.backend)}
 										getPlaidLinkToken={buildGetPlaidLinkToken(
 											current.backend,
 											sessionRef,

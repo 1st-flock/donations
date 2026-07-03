@@ -47,6 +47,17 @@ export interface EmbedFund {
 	is_default: boolean;
 }
 
+export interface EmbedFeeBreakdown {
+	gross_cents: number;
+	fee_cents: number;
+	net_cents: number;
+}
+
+export interface EmbedFeePreview {
+	card: EmbedFeeBreakdown;
+	ach: EmbedFeeBreakdown;
+}
+
 export interface EmbedRates {
 	card_pct: number;
 	card_fixed_cents: number;
@@ -307,6 +318,22 @@ export class BackendClient {
 
 	getConfig(): Promise<EmbedConfig> {
 		return this.request<EmbedConfig>("GET", "/v1/embed/config");
+	}
+
+	/**
+	 * Server-computed fee preview (integer cents), LIVE and uncached. The
+	 * fee UI displays these verbatim so the donor sees exactly the cent the
+	 * server charges for this merchant's current rate — no client gross-up,
+	 * no cached rates, no float rounding.
+	 */
+	calculateFees(
+		amountCents: number,
+		donorCoversFees: boolean,
+	): Promise<EmbedFeePreview> {
+		return this.request<EmbedFeePreview>("POST", "/v1/embed/calculate-fees", {
+			amount_cents: amountCents,
+			donor_covers_fees: donorCoversFees,
+		});
 	}
 
 	listFunds(): Promise<FundList> {
