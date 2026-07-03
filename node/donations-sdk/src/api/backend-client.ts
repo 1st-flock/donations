@@ -123,10 +123,7 @@ export interface ConfirmDonor {
 	name: string;
 	/**
 	 * Donor email. Optional when ``is_anonymous=true`` on the parent
-	 * ``ConfirmInput``. Required for non-anonymous donations and ALWAYS
-	 * required for recurring (no email = no vault key to charge again
-	 * next cycle; the API rejects this with
-	 * ``anonymous_recurring_not_supported``).
+	 * ``ConfirmInput``; required for non-anonymous donations.
 	 */
 	email?: string;
 	address?: ConfirmAddress | null;
@@ -135,12 +132,6 @@ export interface ConfirmDonor {
 export interface ConfirmAllocation {
 	fund_id: string;
 	amount_cents: number;
-}
-
-export interface ConfirmRecurringSchedule {
-	interval: "weekly" | "monthly" | "annual";
-	interval_count?: number;
-	start_date: string;
 }
 
 /**
@@ -178,13 +169,16 @@ export type ConfirmPayment = ConfirmCardPayment | ConfirmAchPayment;
 export interface ConfirmInput {
 	donor: ConfirmDonor;
 	allocations: ConfirmAllocation[];
-	frequency: "one_time" | "weekly" | "monthly" | "annual";
-	recurring_schedule?: ConfirmRecurringSchedule | null;
+	/**
+	 * The embed is one-time only. Embed donors are guests with no
+	 * platform account, so a recurring schedule created here would
+	 * belong to nobody; the API rejects any non-``one_time`` confirm.
+	 */
+	frequency: "one_time";
 	cover_fees?: boolean;
 	/**
 	 * When true, ``donor.email`` may be omitted and the church receives an
-	 * "Anonymous Donor" receipt. Anonymous + recurring is rejected by the
-	 * API (no email = no vault key to charge again next cycle).
+	 * "Anonymous Donor" receipt.
 	 */
 	is_anonymous?: boolean;
 	payment: ConfirmPayment;
@@ -203,6 +197,10 @@ export interface ConfirmResponse {
 	fee_cents: number;
 	amount_charged_cents: number;
 	payment_method: ConfirmPaymentMethod;
+	/**
+	 * Kept for wire compatibility. The embed only creates one-time
+	 * donations, so this is always null on new confirms.
+	 */
 	recurring_id?: string | null;
 }
 

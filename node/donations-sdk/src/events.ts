@@ -45,6 +45,11 @@ export interface FlockDonationCompleteDetail {
 	amount: number;
 	currency: string;
 	fund: { id: string; name: string };
+	/**
+	 * Part of the stable event contract. The embed is one-time only, so
+	 * this is always `"one-time"` — the field is kept so host-page
+	 * analytics handlers written against v1 keep working unchanged.
+	 */
 	frequency: string;
 	confirmationId: string;
 	donor: { email: string; name: string };

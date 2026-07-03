@@ -40,7 +40,7 @@ describe("FlockDonate — render + attribute mapping", () => {
 				mode="modal"
 				triggerLabel="Donate Now"
 				defaultFund="general"
-				defaultFrequency="monthly"
+				defaultFrequency="one-time"
 				theme="modern"
 				successMode="callback"
 				successUrl="https://example.org/thanks"
@@ -51,7 +51,7 @@ describe("FlockDonate — render + attribute mapping", () => {
 		expect(el.getAttribute("mode")).toBe("modal");
 		expect(el.getAttribute("trigger-label")).toBe("Donate Now");
 		expect(el.getAttribute("default-fund")).toBe("general");
-		expect(el.getAttribute("default-frequency")).toBe("monthly");
+		expect(el.getAttribute("default-frequency")).toBe("one-time");
 		expect(el.getAttribute("theme")).toBe("modern");
 		expect(el.getAttribute("success-mode")).toBe("callback");
 		expect(el.getAttribute("success-url")).toBe("https://example.org/thanks");
@@ -119,15 +119,15 @@ describe("FlockDonate — render + attribute mapping", () => {
 		expect(el.getAttribute("suggested-amounts")).toBe("25,50,100,500");
 	});
 
-	it("supports comma-list frequency arrays", () => {
+	it("forwards the frequency prop (one-time only; the component clamps)", () => {
+		// The embed is one-time only. The prop is typed to "one-time" and
+		// still forwards as an attribute for back-compat; the web component
+		// clamps whatever it receives to "one-time".
 		render(
-			<FlockDonate
-				publishableKey="pk_live_xxx"
-				frequency={["one-time", "monthly", "annual"]}
-			/>,
+			<FlockDonate publishableKey="pk_live_xxx" frequency={["one-time"]} />,
 		);
 		const el = findElement();
-		expect(el.getAttribute("frequency")).toBe("one-time,monthly,annual");
+		expect(el.getAttribute("frequency")).toBe("one-time");
 	});
 
 	it("forwards className / id / style to the underlying element", () => {

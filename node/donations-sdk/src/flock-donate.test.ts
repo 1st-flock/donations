@@ -208,9 +208,11 @@ describe("<flock-donate> — registration & defaults", () => {
 		expect(el.triggerLabel).toBe("Give");
 		expect(el.funds).toBeNull();
 		expect(el.defaultFund).toBeNull();
-		expect(el.frequency).toBe("one-time,weekly,monthly,annual");
+		// One-time only: frequency defaults to (and is clamped to) "one-time".
+		expect(el.frequency).toBe("one-time");
 		expect(el.defaultFrequency).toBe("one-time");
 		expect(el.coverFees).toBe(true);
+		// `recurring` is still parsed for back-compat but is ignored.
 		expect(el.recurring).toBe(true);
 		expect(el.theme).toBe("auto");
 		expect(el.successMode).toBe("inline");
@@ -262,7 +264,28 @@ describe("<flock-donate> — attribute parsing", () => {
 		expect(el.coverFees).toBe(false);
 	});
 
-	it("treats recurring='false' as false", async () => {
+	it("clamps `frequency` to 'one-time' (embed is one-time only)", async () => {
+		// Back-compat: v1 pages passed comma lists like "one-time,monthly".
+		// The attribute is still accepted, but recurring tokens are never
+		// forwarded — every parsed value clamps to "one-time".
+		const el = await mount({
+			"publishable-key": "pk_test_abc",
+			frequency: "one-time,weekly,monthly,annual",
+		});
+		expect(el.frequency).toBe("one-time");
+	});
+
+	it("clamps `default-frequency` to 'one-time' (embed is one-time only)", async () => {
+		const el = await mount({
+			"publishable-key": "pk_test_abc",
+			"default-frequency": "monthly",
+		});
+		expect(el.defaultFrequency).toBe("one-time");
+	});
+
+	it("still parses recurring='false' (deprecated attribute, ignored)", async () => {
+		// The attribute is accepted for back-compat but never consumed —
+		// it cannot re-enable recurring giving (the embed is one-time only).
 		const el = await mount({
 			"publishable-key": "pk_test_abc",
 			recurring: "false",

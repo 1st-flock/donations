@@ -23,7 +23,6 @@
 
 import {
 	type CreateDonationData,
-	type CreateRecurringDonationData,
 	DonationFlow,
 	type DonationPageInfo,
 	DonationProvider,
@@ -114,7 +113,11 @@ export function embedConfigToDonationPageInfo(
 		allow_guest_donations: true,
 		allow_anonymous_donations: true,
 		allow_donor_covered_fees: true,
-		allow_recurring_donations: true,
+		// Embed donors are guests; a recurring schedule created here would
+		// belong to nobody (no way to view it, update a failing card on it,
+		// or cancel it). The embed is one-time only by design; the server
+		// rejects recurring confirms independently.
+		allow_recurring_donations: false,
 		minimum_donation: 1,
 		maximum_donation: null,
 		suggested_amounts: config.suggested_amounts_cents.map((c) =>
@@ -329,157 +332,6 @@ function buildOnCreateDonation(
 	};
 }
 
-/**
- * Build the recurring-donation callback. Same shape as
- * `buildOnCreateDonation` plus a `recurring_schedule` block in the
- * confirm payload. The React lib's `interval` field uses the same
- * lowercase tokens as the embed API's `frequency` enum (`weekly` /
- * `monthly` / `annual`); no rename needed.
- *
- * The first charge fires immediately at confirm time (the embed
- * sessions endpoint dispatches the initial sale and stores the
- * recurring schedule in the same transaction). Subsequent charges
- * happen in the recurring billing worker per the schedule.
- */
-function buildOnCreateRecurringDonation(
-	backend: BackendClient,
-	config: EmbedConfig,
-	sessionRef: { id: string | null },
-	donorOverrides: { isAnonymous?: boolean } = {},
-): (data: CreateRecurringDonationData) => Promise<unknown> {
-	return async (data) => {
-		if (!sessionRef.id) {
-			const session = await backend.createSession({
-				draft_amount_cents: Math.round((data.amount ?? 0) * 100),
-			});
-			sessionRef.id = session.session_id;
-		}
-		const isAnonymous =
-			data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
-		const donorName = isAnonymous
-			? "Anonymous Donor"
-			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
-					.filter(Boolean)
-					.join(" ") || "Anonymous Donor";
-
-		const totalCents = Math.round((data.amount ?? 0) * 100);
-		const allocations: ConfirmAllocation[] = (
-			data.allocations as FundAllocation[] | undefined
-		)?.length
-			? (data.allocations as FundAllocation[]).map((a) => ({
-					fund_id: a.fund_id,
-					amount_cents:
-						a.allocation_type === "amount"
-							? Math.round(a.value * 100)
-							: Math.round((a.value / 100) * totalCents),
-				}))
-			: [
-					{
-						fund_id:
-							config.funds.find((f) => f.is_default)?.id ??
-							config.funds[0]?.id ??
-							"",
-						amount_cents: totalCents,
-					},
-				];
-
-		const paymentMethodType: PaymentMethodType =
-			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
-				? "ach"
-				: "card";
-
-		let payment: ConfirmInput["payment"];
-		if (paymentMethodType === "ach") {
-			const plaidPublicToken =
-				(data as { plaid_public_token?: string }).plaid_public_token ?? "";
-			const plaidAccountId =
-				(data as { plaid_account_id?: string }).plaid_account_id ?? "";
-			if (!plaidPublicToken || !plaidAccountId) {
-				throw new Error(
-					"Recurring ACH confirm missing plaid_public_token / plaid_account_id",
-				);
-			}
-			payment = {
-				type: "ach",
-				bank_public_token: plaidPublicToken,
-				bank_account_id: plaidAccountId,
-			};
-		} else {
-			const tr = (data as { payment_tokenize_result?: TokenizeResult })
-				.payment_tokenize_result;
-			if (!tr?.id) {
-				throw new Error(
-					"Recurring card confirm missing tokenized payment method",
-				);
-			}
-			// Recurring always vaults the payment method; its id is
-			// authoritative. last4/brand are best-effort — the browser token
-			// has no expiry, so the server recovers exp from the stored PM.
-			payment = {
-				type: "card",
-				card_token: tr.id,
-				processor_customer_id: tr.customer_id,
-				...(tr.card_last_four && tr.card_brand
-					? {
-							card_metadata: {
-								last4: tr.card_last_four,
-								brand: tr.card_brand,
-							},
-						}
-					: {}),
-			};
-		}
-
-		// Recurring interval: the React lib emits `interval` from
-		// `frequencyToInterval()` as one of `"week" | "month" | "year"`.
-		// The embed API expects `frequency` of `"weekly" | "monthly" | "annual"`.
-		// Translate at the seam so neither side has to know about the other.
-		const intervalMap: Record<string, "weekly" | "monthly" | "annual"> = {
-			week: "weekly",
-			weekly: "weekly",
-			month: "monthly",
-			monthly: "monthly",
-			year: "annual",
-			yearly: "annual",
-			annual: "annual",
-		};
-		const rawInterval = (data.interval as string | undefined) ?? "month";
-		const interval: "weekly" | "monthly" | "annual" =
-			intervalMap[rawInterval] ?? "monthly";
-		const startDate =
-			(data.start_date as string | undefined) ??
-			new Date().toISOString().slice(0, 10);
-
-		// Recurring donations cannot be anonymous (no email = no vault key
-		// to charge again next cycle). The DonationFlow UI hides the
-		// recurring tabs when the anonymous toggle is on; this is a
-		// defensive guard for any consumer that bypasses the UI.
-		if (isAnonymous) {
-			throw new Error(
-				"Anonymous donations cannot be recurring. Provide donor.email or set frequency to one-time.",
-			);
-		}
-		const confirmed = await backend.confirmSession(sessionRef.id, {
-			donor: {
-				name: donorName,
-				email: data.donor_email ?? undefined,
-			},
-			allocations,
-			frequency: interval,
-			recurring_schedule: {
-				interval,
-				start_date: startDate,
-			},
-			cover_fees: data.donor_covered_fees ?? false,
-			is_anonymous: false,
-			payment,
-		});
-
-		sessionRef.id = null;
-		return confirmed;
-	};
-}
-
 // ---------------------------------------------------------------------------
 // Mount / unmount
 // ---------------------------------------------------------------------------
@@ -610,11 +462,6 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 											sessionRef,
 										)}
 										onCreateDonation={buildOnCreateDonation(
-											current.backend,
-											current.config,
-											sessionRef,
-										)}
-										onCreateRecurringDonation={buildOnCreateRecurringDonation(
 											current.backend,
 											current.config,
 											sessionRef,

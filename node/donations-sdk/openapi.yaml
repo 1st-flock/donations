@@ -259,19 +259,15 @@ paths:
                   payment:
                     type: card
                     card_token: tok_collect_visa_4242_xxxxx
-              ach_monthly:
-                summary: Recurring ACH donation
+              ach_one_time:
+                summary: One-time ACH donation
                 value:
                   donor:
                     name: Sam Donor
                     email: sam@example.com
                   allocations:
                     - { fund_id: 6f1b9b54-0f0b-4d1d-9c8a-9a7e5d4d0001, amount_cents: 25000 }
-                  frequency: monthly
-                  recurring_schedule:
-                    interval: monthly
-                    interval_count: 1
-                    start_date: '2026-05-01'
+                  frequency: one_time
                   cover_fees: false
                   payment:
                     type: ach
@@ -1389,12 +1385,12 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           examples:
-            recurring_required:
+            allocations_required:
               value:
                 code: validation_error
-                message: 'recurring_schedule is required when frequency != ''one_time'''
+                message: 'allocations must contain at least one item'
                 details:
-                  loc: [body, recurring_schedule]
+                  loc: [body, allocations]
     RateLimited:
       description: |
         Per-(key, IP) rate limit exceeded. Retry after the duration
@@ -1629,21 +1625,6 @@ components:
           type: integer
           minimum: 1
 
-    ConfirmRecurringSchedule:
-      type: object
-      additionalProperties: false
-      required: [interval, start_date]
-      properties:
-        interval:
-          type: string
-          enum: [weekly, monthly, annual]
-        interval_count:
-          type: integer
-          minimum: 1
-          maximum: 12
-          default: 1
-        start_date: { type: string, format: date }
-
     ConfirmCardPayment:
       type: object
       additionalProperties: false
@@ -1696,14 +1677,11 @@ components:
           items: { $ref: '#/components/schemas/ConfirmAllocation' }
         frequency:
           type: string
-          enum: [one_time, weekly, monthly, annual]
-        recurring_schedule:
           description: |
-            Required when `frequency != "one_time"`; must be omitted when
-            `frequency == "one_time"`.
-          oneOf:
-            - { $ref: '#/components/schemas/ConfirmRecurringSchedule' }
-            - { type: 'null' }
+            Embedded giving is one-time only — embed donors are guests, so
+            a recurring schedule created here would have no owner to view,
+            update, or cancel it. Recurring confirms are rejected.
+          enum: [one_time]
         cover_fees:
           type: boolean
           default: false
