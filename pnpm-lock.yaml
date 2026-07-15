@@ -16,10 +16,10 @@ importers:
     dependencies:
       '@1st-flock/donations':
         specifier: ^2.1.0
-        version: 2.1.0(67f031b5bdf3e7029991f5e86dff1bd4)
+        version: 2.1.0(57f8425d9f24a674118106f8e7771bf7)
       '@1st-flock/payments':
-        specifier: ^2.3.0
-        version: 2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        specifier: ^2.3.1
+        version: 2.3.1(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@lit/context':
         specifier: ^1.1.6
         version: 1.1.6
@@ -215,18 +215,13 @@ packages:
       react-plaid-link:
         optional: true
 
-  '@1st-flock/payments@2.3.0':
-    resolution: {integrity: sha1-WEkzRxetkHpl8+raBZuKIig82kk=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/payments/-/@1st-flock/payments-2.3.0.tgz}
+  '@1st-flock/payments@2.3.1':
+    resolution: {integrity: sha1-zIXfQqBAVqvAcqmOheYZQQMgzeY=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/payments/-/@1st-flock/payments-2.3.1.tgz}
     peerDependencies:
       '@radix-ui/react-label': ^2.0.0
       '@radix-ui/react-select': ^2.0.0
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      '@radix-ui/react-label':
-        optional: true
-      '@radix-ui/react-select':
-        optional: true
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
@@ -2940,9 +2935,9 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@2.1.0(67f031b5bdf3e7029991f5e86dff1bd4)':
+  '@1st-flock/donations@2.1.0(57f8425d9f24a674118106f8e7771bf7)':
     dependencies:
-      '@1st-flock/payments': 2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@1st-flock/payments': 2.3.1(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-slot': 1.2.4(@types/react@19.2.14)(react@19.2.5)
       '@tanstack/react-query': 5.100.6(react@19.2.5)
       class-variance-authority: 0.7.1
@@ -2958,13 +2953,12 @@ snapshots:
       '@radix-ui/react-tooltip': 1.2.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react-plaid-link: 3.6.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
 
-  '@1st-flock/payments@2.3.0(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
+  '@1st-flock/payments@2.3.1(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
     dependencies:
-      react: 19.2.5
-      react-dom: 19.2.5(react@19.2.5)
-    optionalDependencies:
       '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-select': 2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      react: 19.2.5
+      react-dom: 19.2.5(react@19.2.5)
 
   '@asamuzakjp/css-color@3.2.0':
     dependencies:
