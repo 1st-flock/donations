@@ -635,6 +635,7 @@ test:r2-publish:dry-run:
   image: public.ecr.aws/docker/library/node:25-alpine
   variables:
     GITLEAKS_VERSION: "8.30.1"
+    OSV_SCANNER_VERSION: "2.4.0"
   before_script:
     - apk add --no-cache bash git openssl python3 py3-pip curl tar
     - |
@@ -645,6 +646,17 @@ test:r2-publish:dry-run:
       esac
       curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
         | tar -xz -C /usr/local/bin gitleaks && gitleaks version
+    # osv-scanner for the vuln-scan gate. npm retired the audit REST
+    # endpoint pnpm audit used (it 410s), so vuln-scan.sh now scans the
+    # pnpm lockfile against OSV.dev. Go static binary — runs on Alpine.
+    - |
+      case "$(uname -m)" in
+        x86_64) OSV_ARCH=amd64 ;;
+        aarch64|arm64) OSV_ARCH=arm64 ;;
+        *) echo "[osv-scanner] unsupported arch: $(uname -m)" >&2; exit 1 ;;
+      esac
+      curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${OSV_ARCH}" \
+        -o /usr/local/bin/osv-scanner && chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
     # Auto-bump every manifest to the tag's version so the manifest
     # never has to be hand-bumped pre-tag. This is the "tag IS the
     # version" model: main can keep manifests at the LAST released

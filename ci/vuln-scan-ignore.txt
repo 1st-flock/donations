@@ -1,0 +1,13 @@
+# vuln-scan-ignore.txt — accepted Node dependency advisories.
+#
+# The vuln-scan gate (ci/gates/vuln-scan.sh) blocks a release on any
+# HIGH/CRITICAL (CVSS >= 7.0) advisory affecting a PRODUCTION dependency.
+# To accept a specific advisory the team has consciously decided to ship
+# with (e.g. no fix available, or not exploitable in our usage), add its
+# GHSA or CVE id below — one per line, with a comment explaining the
+# decision and, ideally, a tracking link. Bypasses are committed and
+# reviewed on purpose; do not add ids casually.
+#
+# Format: <GHSA-or-CVE-id>   # why it is accepted + owner/date
+#
+# (none currently accepted)
