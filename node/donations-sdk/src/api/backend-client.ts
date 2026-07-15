@@ -177,10 +177,26 @@ export interface ConfirmCardPayment {
 	card_metadata?: ConfirmCardMetadata;
 }
 
+/** Donor-typed bank details for the manual ACH path (no Plaid). */
+export interface ConfirmManualAchDetails {
+	holder_name: string;
+	routing_number: string;
+	account_number: string;
+	account_type: "checking" | "savings";
+	holder_type: "personal" | "business";
+}
+
 export interface ConfirmAchPayment {
 	type: "ach";
-	bank_public_token: string;
-	bank_account_id: string;
+	/**
+	 * Plaid-verified path — both present together. Optional so the manual
+	 * path can omit them; the API requires exactly one of (the Plaid pair)
+	 * or ``manual``.
+	 */
+	bank_public_token?: string;
+	bank_account_id?: string;
+	/** Manual-entry path — donor typed routing/account; tokenized server-side. */
+	manual?: ConfirmManualAchDetails;
 }
 
 export type ConfirmPayment = ConfirmCardPayment | ConfirmAchPayment;
