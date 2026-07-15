@@ -182,9 +182,7 @@ function buildGetPlatformFees(
  * fee UI does no client-side gross-up. This supersedes the config-rates path
  * above (which is cached and would go stale on a merchant rate change).
  */
-function buildGetFeePreview(
-	backend: BackendClient,
-): (
+function buildGetFeePreview(backend: BackendClient): (
 	amountDollars: number,
 	coverFees: boolean,
 ) => Promise<{

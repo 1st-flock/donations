@@ -48,7 +48,8 @@ export const BANK_LINK_SCRIPT_SRI = "";
  * payload — without origin verification a malicious page could inject a
  * fake token via window.postMessage.
  */
-export const CARD_TOKENIZATION_TRUSTED_ORIGIN = "https://staxjs.staxpayments.com";
+export const CARD_TOKENIZATION_TRUSTED_ORIGIN =
+	"https://staxjs.staxpayments.com";
 
 /** Default backend API base URL. Overridable via BackendClient options. */
 export const DEFAULT_API_BASE_URL = "https://api.1stflock.com";
