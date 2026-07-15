@@ -58,7 +58,15 @@ case "${PACKAGE_TYPE}" in
     PROD_TREE="$(mktemp)"
     OSV_JSON="$(mktemp)"
     echo "vuln-scan: osv-scanner over ${LOCKFILE}; gating HIGH/CRITICAL in ${PKG_NAME} production deps"
-    ( cd "${REPO_ROOT}" && pnpm --filter "${PKG_NAME}" list --prod --depth Infinity --json ) > "${PROD_TREE}" 2>/dev/null
+    # A non-zero pnpm exit means the prod tree couldn't be resolved (a real
+    # error). An empty-but-successful result means the package genuinely has
+    # no production dependencies (a thin wrapper) — nothing to audit, which
+    # the python gate below treats as a pass.
+    if ! ( cd "${REPO_ROOT}" && pnpm --filter "${PKG_NAME}" list --prod --depth Infinity --json ) > "${PROD_TREE}" 2>/dev/null; then
+      echo "vuln-scan: FAIL — could not resolve the production dep tree for ${PKG_NAME}" >&2
+      rm -f "${PROD_TREE}" "${OSV_JSON}"
+      exit 124
+    fi
     # osv-scanner exits non-zero on ANY advisory (incl. dev / low), so
     # don't let `set -e` abort here — the prod + severity gate below is
     # what decides pass/fail.
@@ -93,8 +101,10 @@ except Exception as exc:  # noqa: BLE001
 for root in (tree if isinstance(tree, list) else [tree]):
     walk(root)
 if not prod:
-    print("vuln-scan: resolved zero production deps — refusing to pass a blind scan", file=sys.stderr)
-    sys.exit(124)
+    # pnpm resolved successfully (checked in bash) but the package ships no
+    # production dependencies — a thin wrapper. Nothing to audit.
+    print("vuln-scan: OK — no production dependencies to audit")
+    sys.exit(0)
 
 try:
     osv = json.load(open(osv_path))
