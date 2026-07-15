@@ -11,8 +11,8 @@ import {
 } from "../src/attribute-mapping.js";
 
 describe("ATTRIBUTE_MAPPINGS — table coverage", () => {
-	it("declares all 17 spec attributes", () => {
-		expect(ATTRIBUTE_MAPPINGS.length).toBe(17);
+	it("declares all 16 spec attributes (recurring removed — one-time only)", () => {
+		expect(ATTRIBUTE_MAPPINGS.length).toBe(16);
 	});
 
 	it("maps every camelCase prop to a kebab-case (or data-) attribute", () => {
@@ -83,10 +83,10 @@ describe("propsToAttributes — full mapping pass", () => {
 			triggerLabel: "Donate",
 			funds: "general,building",
 			defaultFund: "general",
-			frequency: "one-time,monthly",
-			defaultFrequency: "monthly",
+			// One-time only: the embed clamps these; the wrapper just forwards.
+			frequency: "one-time",
+			defaultFrequency: "one-time",
 			coverFees: true,
-			recurring: true,
 			theme: "modern",
 			successMode: "callback",
 			successUrl: "https://example.org/thanks",
@@ -102,10 +102,9 @@ describe("propsToAttributes — full mapping pass", () => {
 			"trigger-label": "Donate",
 			funds: "general,building",
 			"default-fund": "general",
-			frequency: "one-time,monthly",
-			"default-frequency": "monthly",
+			frequency: "one-time",
+			"default-frequency": "one-time",
 			"cover-fees": "true",
-			recurring: "true",
 			theme: "modern",
 			"success-mode": "callback",
 			"success-url": "https://example.org/thanks",
@@ -121,12 +120,18 @@ describe("propsToAttributes — full mapping pass", () => {
 		const attrs = propsToAttributes({
 			publishableKey: "pk_live_xxx",
 			coverFees: false,
-			recurring: false,
 			noAnalytics: false,
 		});
 		expect(attrs["cover-fees"]).toBeUndefined();
-		expect(attrs.recurring).toBeUndefined();
 		expect(attrs["data-no-analytics"]).toBeUndefined();
+	});
+
+	it("has no `recurring` mapping (embed is one-time only)", () => {
+		// The prop was removed with guest recurring; a leftover mapping row
+		// would silently re-emit the deprecated attribute.
+		expect(
+			ATTRIBUTE_MAPPINGS.find((m) => m.attribute === "recurring"),
+		).toBeUndefined();
 	});
 
 	it("omits omitted props entirely", () => {

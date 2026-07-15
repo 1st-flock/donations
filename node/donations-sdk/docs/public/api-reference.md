@@ -68,9 +68,9 @@ Every non-2xx response uses the same JSON envelope:
 ```json
 {
   "code": "validation_error",
-  "message": "recurring_schedule is required when frequency != 'one_time'",
+  "message": "allocations must contain at least one item",
   "details": {
-    "loc": ["body", "recurring_schedule"]
+    "loc": ["body", "allocations"]
   }
 }
 ```

@@ -181,7 +181,7 @@ describe("emitDonationEvent", () => {
 			amount: 25,
 			currency: "USD",
 			fund: { id: "f1", name: "General" },
-			frequency: "monthly",
+			frequency: "one-time",
 			confirmationId: "don_xyz",
 			donor: { email: "ada@ex.com", name: "Ada Lovelace" },
 		};

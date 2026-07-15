@@ -310,7 +310,8 @@ test.describe("v1.1-B4: Make another gift fully resets the provider", () => {
 		await page.evaluate(() => {
 			const provider = window.__flockTest.provider();
 			provider.setAmount(2500);
-			provider.setFrequency("monthly");
+			// One-time only: the embed no longer offers recurring frequencies.
+			provider.setFrequency("one-time");
 			provider.setFund("general");
 			provider.setDonor({
 				firstName: "Marie",

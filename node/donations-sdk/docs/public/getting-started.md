@@ -181,12 +181,11 @@ For a step-by-step walkthrough including theme settings and pitfalls specific to
 Open the page in a browser. You should see the donation flow rendered inline (or, if you set `mode="modal"`, a "Give" button that opens the flow in an overlay). Walk through the steps the way a real donor would:
 
 1. **Amount** — pick a suggested amount or enter a custom one.
-2. **Frequency** — leave it on "One time" for a first test.
-3. **Fund** — your default fund is pre-selected.
-4. **Cover fees** — toggle as you wish.
-5. **Donor info** — any name and email work in sandbox.
-6. **Payment** — use the canonical sandbox card from the [Sandbox testing](#sandbox-testing) section above (`4111 1111 1111 1111`, exp `10/29`, CVV `123`).
-7. **Confirm** — click **Donate**.
+2. **Fund** — your default fund is pre-selected.
+3. **Cover fees** — toggle as you wish.
+4. **Donor info** — any name and email work in sandbox.
+5. **Payment** — use the canonical sandbox card from the [Sandbox testing](#sandbox-testing) section above (`4111 1111 1111 1111`, exp `10/29`, CVV `123`).
+6. **Confirm** — click **Donate**.
 
 You should see a success screen with a confirmation ID like `don_8a1b9c4d`. The donation appears in the **Donations** tab of your 1st Flock hub within a few seconds, marked with a **TEST** badge so it is unmistakable that no real money moved.
 

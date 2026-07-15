@@ -78,6 +78,25 @@ const commaListConverter = {
 	},
 };
 
+/**
+ * The embed is one-time only: embed donors are guests, and a recurring
+ * schedule created by a guest would belong to nobody (no way to view,
+ * update a failing card on, or cancel it). The `frequency` /
+ * `default-frequency` attributes are still ACCEPTED for back-compat with
+ * pages written against v1, but every parsed value is hard-clamped to
+ * `"one-time"` — recurring tokens (`weekly` / `monthly` / `annual`) are
+ * never forwarded into the flow. The server independently rejects any
+ * recurring confirm.
+ */
+const oneTimeClampConverter = {
+	fromAttribute(_value: string | null): string {
+		return "one-time";
+	},
+	toAttribute(value: string): string | null {
+		return value;
+	},
+};
+
 // ---------------------------------------------------------------------------
 // API base URL safety
 // ---------------------------------------------------------------------------
@@ -151,12 +170,20 @@ export class FlockDonate extends ReactiveElement {
 	@property({ attribute: "default-fund" })
 	defaultFund: string | null = null;
 
-	// --- 6. frequency (comma list) -------------------------------------
-	@property({ attribute: "frequency" })
-	frequency = "one-time,weekly,monthly,annual";
+	// --- 6. frequency ---------------------------------------------------
+	// One-time only. Accepted for back-compat (v1 pages passed a comma
+	// list like "one-time,monthly") but any supplied value is clamped to
+	// "one-time" — see `oneTimeClampConverter`.
+	@property({ attribute: "frequency", converter: oneTimeClampConverter })
+	frequency = "one-time";
 
-	// --- 7. default-frequency -----------------------------------------
-	@property({ attribute: "default-frequency" })
+	// --- 7. default-frequency -------------------------------------------
+	// One-time only. Accepted for back-compat; any supplied value is
+	// clamped to "one-time" — see `oneTimeClampConverter`.
+	@property({
+		attribute: "default-frequency",
+		converter: oneTimeClampConverter,
+	})
 	defaultFrequency = "one-time";
 
 	// --- 8. cover-fees (boolean) ---------------------------------------
@@ -168,6 +195,9 @@ export class FlockDonate extends ReactiveElement {
 	coverFees = true;
 
 	// --- 9. recurring (boolean) ----------------------------------------
+	// DEPRECATED / IGNORED. The embed is one-time only; this attribute is
+	// still parsed for back-compat but is never consumed and can NOT
+	// re-enable recurring giving.
 	@property({
 		attribute: "recurring",
 		converter: looseBooleanConverter,

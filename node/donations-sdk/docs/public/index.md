@@ -16,13 +16,13 @@ related_pages:
 
 # Donations Embed
 
-The Donations Embed lets your nonprofit accept one-time and recurring gifts on any website — from a static HTML page to a full React or Next.js app. Drop in a single web component, configure it with one publishable key, and donations flow into your 1st Flock account with full receipt, ledger, and reconciliation pipelines wired up automatically.
+The Donations Embed lets your nonprofit accept one-time gifts on any website — from a static HTML page to a full React or Next.js app. Drop in a single web component, configure it with one publishable key, and donations flow into your 1st Flock account with full receipt, ledger, and reconciliation pipelines wired up automatically. (Recurring giving is available through your organisation's 1st Flock account experience, where donors can manage their schedules.)
 
 This documentation set covers everything you need to integrate, operate, and remain compliant: a 5-minute Quickstart, the full attribute reference for the browser embed, server SDKs in three languages, signed webhooks with replay protection, PCI SAQ A scope, and a per-platform integration cookbook for the most common host platforms.
 
 ## What you get
 
-- **Browser embed** — a single web component (`<flock-donate>`) plus a React wrapper (`<FlockDonate>`). Inline, modal, or drawer render modes. Seventeen attributes for theming, fund picking, frequency selection, success behaviour, and analytics opt-out.
+- **Browser embed** — a single web component (`<flock-donate>`) plus a React wrapper (`<FlockDonate>`). Inline, modal, or drawer render modes. Attributes for theming, fund picking, success behaviour, and analytics opt-out.
 - **Server SDKs** — typed clients for **TypeScript / Node**, **Python**, and **Go** with identical surfaces: list donations, fetch a donation, refund, list recurring schedules, cancel a schedule, fire a synthetic webhook for integration testing.
 - **Signed webhooks** — nine event types, HMAC-SHA256 signatures with a 5-minute replay window, at-least-once delivery, exponential backoff over eight attempts, and a constant-time verifier in every SDK.
 - **Sandbox mode** — `pk_test_…` / `sk_test_…` keys route every call to the sandbox cluster; no real money moves. Same wire format, same SDK code path, same webhook events.
