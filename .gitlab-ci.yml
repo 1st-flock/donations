@@ -93,11 +93,13 @@ stages:
   - publish
 
 default:
-  # Use the self-hosted runner so we don't burn shared-runner SaaS minutes
-  # on every push. Every job inherits this unless it overrides ``tags:``.
-  # Mirrors the integration-test job pattern in main-api/.gitlab-ci.yml.
+  # GitLab SaaS runner. The self-hosted ``docker``-tagged runner was
+  # decommissioned, so jobs tagged ``docker`` sit pending forever. arm64
+  # mirrors main-api's default (and its integration-test job, which runs a
+  # postgres service on arm64 too). Every job inherits this unless it
+  # overrides ``tags:``.
   tags:
-    - docker
+    - saas-linux-small-arm64
 
 # ===========================================================================
 # Reusable rules
