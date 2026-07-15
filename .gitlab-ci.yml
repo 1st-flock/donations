@@ -146,6 +146,11 @@ test:node:
     - npm install -g pnpm@10
     - pnpm config set store-dir .pnpm-store
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+    # pnpm ignores ${VAR}-interpolated _authToken in the project .npmrc in CI,
+    # so set the private @1st-flock registry token user-level explicitly
+    # (mirrors 1st-flock/pipelines). Without this the private-package fetch is
+    # unauthenticated → GitLab returns 404.
+    - pnpm config set "//gitlab.com/api/v4/projects/77609479/packages/npm/:_authToken" "${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
     # Build BEFORE typecheck — workspace siblings (e.g. donations-sdk-react
@@ -494,6 +499,11 @@ test:r2-publish:dry-run:
     - npm install -g pnpm@10
     - pnpm config set store-dir .pnpm-store
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+    # pnpm ignores ${VAR}-interpolated _authToken in the project .npmrc in CI,
+    # so set the private @1st-flock registry token user-level explicitly
+    # (mirrors 1st-flock/pipelines). Without this the private-package fetch is
+    # unauthenticated → GitLab returns 404.
+    - pnpm config set "//gitlab.com/api/v4/projects/77609479/packages/npm/:_authToken" "${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
   script:
     # Reuse the same pre-flight the real job runs. Build the bundle, then
@@ -653,6 +663,11 @@ test:r2-publish:dry-run:
       fi
     - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+    # pnpm ignores ${VAR}-interpolated _authToken in the project .npmrc in CI,
+    # so set the private @1st-flock registry token user-level explicitly
+    # (mirrors 1st-flock/pipelines). Without this the private-package fetch is
+    # unauthenticated → GitLab returns 404.
+    - pnpm config set "//gitlab.com/api/v4/projects/77609479/packages/npm/:_authToken" "${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
     # Build all workspace packages once up-front in topological order.
     # Several gates need the built dist (repro-build runs `pnpm build`
@@ -756,6 +771,11 @@ security:python:donations-sdk:
       fi
     - npm install -g pnpm@10
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+    # pnpm ignores ${VAR}-interpolated _authToken in the project .npmrc in CI,
+    # so set the private @1st-flock registry token user-level explicitly
+    # (mirrors 1st-flock/pipelines). Without this the private-package fetch is
+    # unauthenticated → GitLab returns 404.
+    - pnpm config set "//gitlab.com/api/v4/projects/77609479/packages/npm/:_authToken" "${CI_JOB_TOKEN}"
     - pnpm install --frozen-lockfile
 
 publish:node:donations-sdk:
