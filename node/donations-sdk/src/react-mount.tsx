@@ -23,7 +23,6 @@
 
 import {
 	type CreateDonationData,
-	type CreateRecurringDonationData,
 	DonationFlow,
 	type DonationPageInfo,
 	DonationProvider,
@@ -31,6 +30,7 @@ import {
 	type PaymentMethodType,
 	type PlatformFees,
 } from "@1st-flock/donations";
+import type { TokenizeResult } from "@1st-flock/payments";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { type Root, createRoot } from "react-dom/client";
@@ -113,7 +113,11 @@ export function embedConfigToDonationPageInfo(
 		allow_guest_donations: true,
 		allow_anonymous_donations: true,
 		allow_donor_covered_fees: true,
-		allow_recurring_donations: true,
+		// Embed donors are guests; a recurring schedule created here would
+		// belong to nobody (no way to view it, update a failing card on it,
+		// or cancel it). The embed is one-time only by design; the server
+		// rejects recurring confirms independently.
+		allow_recurring_donations: false,
 		minimum_donation: 1,
 		maximum_donation: null,
 		suggested_amounts: config.suggested_amounts_cents.map((c) =>
@@ -161,13 +165,46 @@ function buildGetPlatformFees(
 		ach_fee_percent: Number(config.rates.ach_pct) * 100,
 		ach_fee_fixed: config.rates.ach_fixed_cents / 100,
 		ach_fee_cap: (config.rates.ach_cap_cents ?? 0) / 100,
-		// Embed config doesn't expose platform_fee separately; the rates
-		// returned here already include the platform layer baked in (see
-		// AdminPricing in main-api). We therefore zero the platform_fee
-		// fields so the React fee-calc helper doesn't double-count.
-		platform_fee_percent: 0,
-		platform_fee_fixed: 0,
+		// The 1st Flock platform fee, sourced from the embed config (which
+		// now exposes it). Folding it into the cover-fees gross-up makes the
+		// embed show AND charge the same total as the donate modal +
+		// /calculate-fees preview (the server confirm applies the identical
+		// platform-fee gross-up). Decimal fraction -> PERCENT for the helper.
+		platform_fee_percent: Number(config.rates.platform_fee_pct ?? 0) * 100,
+		platform_fee_fixed: (config.rates.platform_fee_fixed_cents ?? 0) / 100,
 	});
+}
+
+/**
+ * Build the server-authoritative fee-preview callback the DonationFlow uses.
+ * Calls the LIVE, uncached /v1/embed/calculate-fees so the displayed total is
+ * the exact cent the server charges for this merchant's current rate — the
+ * fee UI does no client-side gross-up. This supersedes the config-rates path
+ * above (which is cached and would go stale on a merchant rate change).
+ */
+function buildGetFeePreview(
+	backend: BackendClient,
+): (
+	amountDollars: number,
+	coverFees: boolean,
+) => Promise<{
+	card: { grossCents: number; feeCents: number; netCents: number };
+	ach: { grossCents: number; feeCents: number; netCents: number };
+}> {
+	return async (amountDollars, coverFees) => {
+		const amountCents = Math.round(amountDollars * 100);
+		const res = await backend.calculateFees(amountCents, coverFees);
+		const map = (b: {
+			gross_cents: number;
+			fee_cents: number;
+			net_cents: number;
+		}) => ({
+			grossCents: b.gross_cents,
+			feeCents: b.fee_cents,
+			netCents: b.net_cents,
+		});
+		return { card: map(res.card), ach: map(res.ach) };
+	};
 }
 
 /**
@@ -198,13 +235,14 @@ function buildGetPlaidLinkToken(
  * against the embed cohort.
  *
  * Payment-method translation is the most consequential mapping:
- * - card  → confirm with `{ type: "card", card_token: <Collect.js token> }`
+ * - card  → confirm with `{ type: "card", card_token: <stored PM id> }`
  * - ach   → confirm with `{ type: "ach", bank_public_token, bank_account_id }`
  *
- * The React lib's `payment_token` field is overloaded — it's a string for
- * card (NMI Collect.js token) and undefined for ACH (which uses
- * `plaid_public_token` + `plaid_account_id` instead). We unpack both shapes
- * here to produce a typed `ConfirmPayment`.
+ * The React lib (v2) emits a structured `payment_tokenize_result`
+ * (`TokenizeResult`) for card — the processor payment-method id, the
+ * owning customer id, and masked last4/brand. ACH instead carries
+ * `plaid_public_token` + `plaid_account_id`. We unpack both shapes here to
+ * produce a typed `ConfirmPayment`.
  */
 function buildOnCreateDonation(
 	backend: BackendClient,
@@ -259,7 +297,7 @@ function buildOnCreateDonation(
 
 		// 4. Payment block. ACH path is identifiable by the presence of
 		//    plaid_public_token in the payload; everything else goes
-		//    through the card path with the Collect.js token.
+		//    through the card path with the tokenized Stax payment method.
 		const paymentMethodType: PaymentMethodType =
 			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
 				? "ach"
@@ -282,34 +320,22 @@ function buildOnCreateDonation(
 				bank_account_id: plaidAccountId,
 			};
 		} else {
-			const cardToken =
-				typeof data.payment_token === "string" ? data.payment_token : "";
-			if (!cardToken) {
-				throw new Error("Card confirm missing tokenized payment_token");
+			const tr = (data as { payment_tokenize_result?: TokenizeResult })
+				.payment_tokenize_result;
+			if (!tr?.id) {
+				throw new Error("Card confirm missing tokenized payment method");
 			}
-			const cardMeta = (
-				data as {
-					card_metadata?: {
-						last4?: string;
-						brand?: string;
-						exp_month?: number;
-						exp_year?: number;
-					};
-				}
-			).card_metadata;
 			payment = {
 				type: "card",
-				card_token: cardToken,
-				...(cardMeta?.last4 &&
-				cardMeta?.brand &&
-				cardMeta?.exp_month &&
-				cardMeta?.exp_year
+				card_token: tr.id,
+				processor_customer_id: tr.customer_id,
+				// The Stax browser token exposes last4 + brand but NOT expiry;
+				// the server recovers exp from the stored payment method.
+				...(tr.card_last_four && tr.card_brand
 					? {
 							card_metadata: {
-								last4: cardMeta.last4,
-								brand: cardMeta.brand,
-								exp_month: cardMeta.exp_month,
-								exp_year: cardMeta.exp_year,
+								last4: tr.card_last_four,
+								brand: tr.card_brand,
 							},
 						}
 					: {}),
@@ -334,172 +360,6 @@ function buildOnCreateDonation(
 		// Reset session ref so subsequent attempts (e.g. donor declines and
 		// retries) get a fresh session — the embed API enforces one
 		// confirm per session.
-		sessionRef.id = null;
-		return confirmed;
-	};
-}
-
-/**
- * Build the recurring-donation callback. Same shape as
- * `buildOnCreateDonation` plus a `recurring_schedule` block in the
- * confirm payload. The React lib's `interval` field uses the same
- * lowercase tokens as the embed API's `frequency` enum (`weekly` /
- * `monthly` / `annual`); no rename needed.
- *
- * The first charge fires immediately at confirm time (the embed
- * sessions endpoint dispatches the initial sale and stores the
- * recurring schedule in the same transaction). Subsequent charges
- * happen in the recurring billing worker per the schedule.
- */
-function buildOnCreateRecurringDonation(
-	backend: BackendClient,
-	config: EmbedConfig,
-	sessionRef: { id: string | null },
-	donorOverrides: { isAnonymous?: boolean } = {},
-): (data: CreateRecurringDonationData) => Promise<unknown> {
-	return async (data) => {
-		if (!sessionRef.id) {
-			const session = await backend.createSession({
-				draft_amount_cents: Math.round((data.amount ?? 0) * 100),
-			});
-			sessionRef.id = session.session_id;
-		}
-		const isAnonymous =
-			data.is_anonymous ?? donorOverrides.isAnonymous ?? false;
-		const donorName = isAnonymous
-			? "Anonymous Donor"
-			: [data.donor_first_name ?? "", data.donor_last_name ?? ""]
-					.filter(Boolean)
-					.join(" ") || "Anonymous Donor";
-
-		const totalCents = Math.round((data.amount ?? 0) * 100);
-		const allocations: ConfirmAllocation[] = (
-			data.allocations as FundAllocation[] | undefined
-		)?.length
-			? (data.allocations as FundAllocation[]).map((a) => ({
-					fund_id: a.fund_id,
-					amount_cents:
-						a.allocation_type === "amount"
-							? Math.round(a.value * 100)
-							: Math.round((a.value / 100) * totalCents),
-				}))
-			: [
-					{
-						fund_id:
-							config.funds.find((f) => f.is_default)?.id ??
-							config.funds[0]?.id ??
-							"",
-						amount_cents: totalCents,
-					},
-				];
-
-		const paymentMethodType: PaymentMethodType =
-			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
-				? "ach"
-				: "card";
-
-		let payment: ConfirmInput["payment"];
-		if (paymentMethodType === "ach") {
-			const plaidPublicToken =
-				(data as { plaid_public_token?: string }).plaid_public_token ?? "";
-			const plaidAccountId =
-				(data as { plaid_account_id?: string }).plaid_account_id ?? "";
-			if (!plaidPublicToken || !plaidAccountId) {
-				throw new Error(
-					"Recurring ACH confirm missing plaid_public_token / plaid_account_id",
-				);
-			}
-			payment = {
-				type: "ach",
-				bank_public_token: plaidPublicToken,
-				bank_account_id: plaidAccountId,
-			};
-		} else {
-			const cardToken =
-				typeof data.payment_token === "string" ? data.payment_token : "";
-			if (!cardToken) {
-				throw new Error(
-					"Recurring card confirm missing tokenized payment_token",
-				);
-			}
-			const cardMeta = (
-				data as {
-					card_metadata?: {
-						last4?: string;
-						brand?: string;
-						exp_month?: number;
-						exp_year?: number;
-					};
-				}
-			).card_metadata;
-			if (
-				!cardMeta?.last4 ||
-				!cardMeta?.brand ||
-				!cardMeta?.exp_month ||
-				!cardMeta?.exp_year
-			) {
-				throw new Error(
-					"Recurring card confirm missing card_metadata (last4, brand, exp_month, exp_year). " +
-						"Update @1st-flock/donations to v1.1.3+ to capture the Collect.js lookupData.",
-				);
-			}
-			payment = {
-				type: "card",
-				card_token: cardToken,
-				card_metadata: {
-					last4: cardMeta.last4,
-					brand: cardMeta.brand,
-					exp_month: cardMeta.exp_month,
-					exp_year: cardMeta.exp_year,
-				},
-			};
-		}
-
-		// Recurring interval: the React lib emits `interval` from
-		// `frequencyToInterval()` as one of `"week" | "month" | "year"`.
-		// The embed API expects `frequency` of `"weekly" | "monthly" | "annual"`.
-		// Translate at the seam so neither side has to know about the other.
-		const intervalMap: Record<string, "weekly" | "monthly" | "annual"> = {
-			week: "weekly",
-			weekly: "weekly",
-			month: "monthly",
-			monthly: "monthly",
-			year: "annual",
-			yearly: "annual",
-			annual: "annual",
-		};
-		const rawInterval = (data.interval as string | undefined) ?? "month";
-		const interval: "weekly" | "monthly" | "annual" =
-			intervalMap[rawInterval] ?? "monthly";
-		const startDate =
-			(data.start_date as string | undefined) ??
-			new Date().toISOString().slice(0, 10);
-
-		// Recurring donations cannot be anonymous (no email = no vault key
-		// to charge again next cycle). The DonationFlow UI hides the
-		// recurring tabs when the anonymous toggle is on; this is a
-		// defensive guard for any consumer that bypasses the UI.
-		if (isAnonymous) {
-			throw new Error(
-				"Anonymous donations cannot be recurring. Provide donor.email or set frequency to one-time.",
-			);
-		}
-		const confirmed = await backend.confirmSession(sessionRef.id, {
-			donor: {
-				name: donorName,
-				email: data.donor_email ?? undefined,
-			},
-			allocations,
-			frequency: interval,
-			recurring_schedule: {
-				interval,
-				start_date: startDate,
-			},
-			cover_fees: data.donor_covered_fees ?? false,
-			is_anonymous: false,
-			payment,
-		});
-
 		sessionRef.id = null;
 		return confirmed;
 	};
@@ -630,16 +490,12 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 										churchId={pageInfo.church_id}
 										processorPublicKey={pageInfo.processor_public_key}
 										getPlatformFees={buildGetPlatformFees(current.config)}
+										getFeePreview={buildGetFeePreview(current.backend)}
 										getPlaidLinkToken={buildGetPlaidLinkToken(
 											current.backend,
 											sessionRef,
 										)}
 										onCreateDonation={buildOnCreateDonation(
-											current.backend,
-											current.config,
-											sessionRef,
-										)}
-										onCreateRecurringDonation={buildOnCreateRecurringDonation(
 											current.backend,
 											current.config,
 											sessionRef,

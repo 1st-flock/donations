@@ -17,11 +17,11 @@
  * + the postMessage origin check below (CARD_TOKENIZATION_TRUSTED_ORIGIN).
  */
 
-export const EMBED_VERSION = "1.1.0";
+export const EMBED_VERSION = "2.0.0";
 
-/** Card tokenization script URL — vendor iframe loader. */
+/** Card tokenization script URL — vendor iframe loader (captcha-bundled). */
 export const CARD_TOKENIZATION_SCRIPT_URL =
-	"https://secure.nmi.com/token/Collect.js";
+	"https://staxjs.staxpayments.com/staxjs-captcha.js";
 
 /**
  * SRI for the card tokenization script. Empty string by design: the vendor
@@ -48,7 +48,7 @@ export const BANK_LINK_SCRIPT_SRI = "";
  * payload — without origin verification a malicious page could inject a
  * fake token via window.postMessage.
  */
-export const CARD_TOKENIZATION_TRUSTED_ORIGIN = "https://secure.nmi.com";
+export const CARD_TOKENIZATION_TRUSTED_ORIGIN = "https://staxjs.staxpayments.com";
 
 /** Default backend API base URL. Overridable via BackendClient options. */
 export const DEFAULT_API_BASE_URL = "https://api.1stflock.com";

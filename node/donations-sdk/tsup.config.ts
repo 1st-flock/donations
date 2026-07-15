@@ -62,8 +62,6 @@ const IIFE_NO_EXTERNAL = [
 	"clsx",
 	"tailwind-merge",
 	"class-variance-authority",
-	"@nmipayments/nmi-pay",
-	"@nmipayments/nmi-pay-react",
 	"@lit/context",
 	"lit",
 	"lit-html",

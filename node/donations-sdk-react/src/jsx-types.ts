@@ -33,9 +33,12 @@ export interface FlockDonateAttributes
 	"trigger-label"?: string;
 	funds?: string;
 	"default-fund"?: string;
+	/** One-time only — the web component clamps any value to "one-time". */
 	frequency?: string;
+	/** One-time only — the web component clamps any value to "one-time". */
 	"default-frequency"?: string;
 	"cover-fees"?: string;
+	/** DEPRECATED / ignored — the embed is one-time only. */
 	recurring?: string;
 	theme?: string;
 	"success-mode"?: "inline" | "redirect" | "callback";

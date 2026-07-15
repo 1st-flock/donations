@@ -1,6 +1,6 @@
 ---
 title: Browser Embed
-description: Complete reference for the <flock-donate> web component and its React wrapper. All eighteen attributes, three render modes, four-layer theme precedence, and the five-event lifecycle stream.
+description: Complete reference for the <flock-donate> web component and its React wrapper. All fifteen attributes, three render modes, four-layer theme precedence, and the five-event lifecycle stream.
 slug: /donations-embed/browser-embed
 nav_order: 3
 category: donations-embed
@@ -14,7 +14,9 @@ related_pages:
 
 # Browser Embed
 
-The browser embed is a single web component, `<flock-donate>`, that renders the entire donor flow — amount selection, frequency, fund picker, donor info, payment, and confirmation — inside Shadow DOM on any page. A thin React wrapper, `<FlockDonate>`, is provided for React and Next.js projects; it forwards every attribute and surfaces every event as a familiar `on*` prop.
+The browser embed is a single web component, `<flock-donate>`, that renders the entire donor flow — amount selection, fund picker, donor info, payment, and confirmation — inside Shadow DOM on any page. A thin React wrapper, `<FlockDonate>`, is provided for React and Next.js projects; it forwards every attribute and surfaces every event as a familiar `on*` prop.
+
+Embedded giving is **one-time only**. Recurring giving is available through your organisation's 1st Flock account experience, where donors can view, update, and cancel their schedules.
 
 This page is the complete reference for both. For a 5-minute walkthrough that gets the embed live on your page, see [Getting Started](./getting-started). For platform-specific paste instructions, see [Integration Examples](./integration-examples).
 
@@ -70,7 +72,7 @@ Importing `FlockDonate` automatically registers the underlying web component, so
 
 ## Web component reference
 
-The `<flock-donate>` element accepts eighteen attributes. The minimum to render anything is `publishable-key`; everything else has a sensible default.
+The `<flock-donate>` element accepts fifteen attributes. The minimum to render anything is `publishable-key`; everything else has a sensible default.
 
 ### `publishable-key` (required)
 
@@ -130,28 +132,6 @@ The fund ID that should be pre-selected when the donor opens the flow. Must be o
 ></flock-donate>
 ```
 
-### `frequency`
-
-Comma-separated list of frequency identifiers the donor is allowed to choose from. Valid values: `one-time`, `weekly`, `monthly`, `annual`. Defaults to `one-time,weekly,monthly,annual` (all four).
-
-```html
-<flock-donate
-  publishable-key="pk_test_REPLACE_ME"
-  frequency="one-time,monthly"
-></flock-donate>
-```
-
-### `default-frequency`
-
-The frequency pre-selected when the donor opens the flow. Defaults to `one-time`.
-
-```html
-<flock-donate
-  publishable-key="pk_test_REPLACE_ME"
-  default-frequency="monthly"
-></flock-donate>
-```
-
 ### `cover-fees`
 
 When `true` (default), the donor sees a "Cover the processing fee?" checkbox at the confirmation step. When `false`, the checkbox is hidden and the donor never sees a fee-coverage option.
@@ -160,17 +140,6 @@ When `true` (default), the donor sees a "Cover the processing fee?" checkbox at 
 <flock-donate
   publishable-key="pk_test_REPLACE_ME"
   cover-fees="false"
-></flock-donate>
-```
-
-### `recurring`
-
-When `true` (default), the embed exposes the recurring frequency tabs (weekly / monthly / annual). When `false`, the embed forces a one-time donation regardless of the `frequency` attribute.
-
-```html
-<flock-donate
-  publishable-key="pk_test_REPLACE_ME"
-  recurring="false"
 ></flock-donate>
 ```
 
@@ -280,7 +249,7 @@ The footer can also be hidden at the organisation level by setting `trust_footer
 
 ## React wrapper
 
-The React wrapper exposes sixteen of the eighteen web-component attributes as React props (camelCase) plus typed event handlers (`on*`). The `trust-footer` attribute is the one omission in v1.0.0 (see the note above for the `ref` workaround).
+The React wrapper exposes the web-component attributes as React props (camelCase) plus typed event handlers (`on*`). The `trust-footer` attribute is the one omission (see the note above for the `ref` workaround).
 
 ```tsx
 import { FlockDonate } from "@1st-flock/donations-embed-react";
@@ -291,10 +260,7 @@ import { FlockDonate } from "@1st-flock/donations-embed-react";
   triggerLabel="Give"
   funds={["general", "building", "missions"]}
   defaultFund="general"
-  frequency={["one-time", "monthly", "annual"]}
-  defaultFrequency="monthly"
   coverFees
-  recurring
   theme="modern"
   successMode="callback"
   suggestedAmounts={[25, 50, 100, 500]}
@@ -309,7 +275,7 @@ import { FlockDonate } from "@1st-flock/donations-embed-react";
 />
 ```
 
-The wrapper accepts arrays for the comma-list attributes (`funds`, `frequency`, `suggestedAmounts`) and serialises them automatically. Strings are also accepted if you prefer to pass `"general,building,missions"` directly.
+The wrapper accepts arrays for the comma-list attributes (`funds`, `suggestedAmounts`) and serialises them automatically. Strings are also accepted if you prefer to pass `"general,building,missions"` directly.
 
 `ref` resolves to the underlying `<flock-donate>` HTMLElement so you can imperatively call `el.open()` / `el.close()` for `mode="modal"` and `mode="drawer"`.
 
@@ -399,7 +365,7 @@ The embed dispatches five `CustomEvent`s on the host element, all with `bubbles:
 | --- | --- | --- |
 | `flock-donation-opened` | `{ orgId, source }` | Donor opens the flow (page load for inline, button click for modal/drawer). |
 | `flock-donation-step` | `{ step, total, fields }` | Donor advances to the next step. |
-| `flock-donation-complete` | `{ amount, currency, fund, frequency, confirmationId, donor }` | The success screen renders. |
+| `flock-donation-complete` | `{ amount, currency, fund, frequency, confirmationId, donor }` | The success screen renders. `frequency` is always `"one-time"` (kept for contract stability). |
 | `flock-donation-failed` | `{ code, userMessage, retryable }` | The flow fails (declined card, network error, configuration problem). |
 | `flock-donation-closed` | `{ stepReached, abandonedAt }` | Donor leaves the flow without completing. |
 

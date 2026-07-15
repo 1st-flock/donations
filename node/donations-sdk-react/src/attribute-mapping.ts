@@ -26,15 +26,19 @@ export type FlockDonateTheme = "modern" | "minimal" | "classic" | "playful";
 /** Success-mode for the post-donation flow. */
 export type FlockDonateSuccessMode = "inline" | "redirect" | "callback";
 
-/** Frequency identifiers accepted by the embed. */
-export type FlockDonateFrequency =
-	| "one-time"
-	| "weekly"
-	| "biweekly"
-	| "monthly"
-	| "annual";
+/**
+ * Frequency identifiers accepted by the embed. The embed is one-time
+ * only — embed donors are guests, so a recurring schedule created here
+ * would belong to nobody (no way to view, update, or cancel it). The
+ * web component clamps any other value to `"one-time"`.
+ */
+export type FlockDonateFrequency = "one-time";
 
-/** All 17 attributes from the web component's spec, expressed as React props. */
+/**
+ * The web component's customer-facing attributes, expressed as React
+ * props. The `recurring` attribute is intentionally NOT exposed: the
+ * embed is one-time only, and the web component ignores that attribute.
+ */
 export interface FlockDonateAttributeProps {
 	/** REQUIRED — `pk_live_…` or `pk_test_…` publishable key. */
 	publishableKey: string;
@@ -51,16 +55,18 @@ export interface FlockDonateAttributeProps {
 	/** Default selected fund ID. */
 	defaultFund?: string | null;
 	/**
-	 * Comma-separated frequency identifiers OR an array of frequencies.
-	 * Defaults to `"one-time,weekly,monthly,annual"`.
+	 * One-time only. Accepted for back-compat; the web component clamps
+	 * any supplied value to `"one-time"` (recurring tokens are never
+	 * forwarded into the flow).
 	 */
 	frequency?: string | FlockDonateFrequency[];
-	/** Default-selected frequency. Defaults to `"one-time"`. */
+	/**
+	 * One-time only. Accepted for back-compat; the web component clamps
+	 * any supplied value to `"one-time"`.
+	 */
 	defaultFrequency?: FlockDonateFrequency;
 	/** Whether the cover-fees toggle is enabled. Defaults to `true`. */
 	coverFees?: boolean;
-	/** Whether recurring schedules are offered. Defaults to `true`. */
-	recurring?: boolean;
 	/** Theme preset. Defaults to `"modern"`. */
 	theme?: FlockDonateTheme;
 	/** Behaviour after a successful donation. Defaults to `"inline"`. */
@@ -111,7 +117,6 @@ export const ATTRIBUTE_MAPPINGS: readonly AttributeMapping[] = [
 	{ prop: "frequency", attribute: "frequency", kind: "comma-list" },
 	{ prop: "defaultFrequency", attribute: "default-frequency", kind: "string" },
 	{ prop: "coverFees", attribute: "cover-fees", kind: "boolean" },
-	{ prop: "recurring", attribute: "recurring", kind: "boolean" },
 	{ prop: "theme", attribute: "theme", kind: "string" },
 	{ prop: "successMode", attribute: "success-mode", kind: "string" },
 	{ prop: "successUrl", attribute: "success-url", kind: "string" },

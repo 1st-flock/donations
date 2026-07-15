@@ -34,7 +34,6 @@ export {
 	type ConfirmAddress,
 	type ConfirmDonor,
 	type ConfirmAllocation,
-	type ConfirmRecurringSchedule,
 	type FundList,
 	type ApiErrorInit,
 	type BackendClientOptions,

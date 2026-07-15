@@ -105,10 +105,7 @@ Every web-component attribute is exposed as a React prop. Comma-list attributes 
   triggerLabel="Give"
   funds={["general", "building", "missions"]}
   defaultFund="general"
-  frequency={["one-time", "monthly", "annual"]}
-  defaultFrequency="monthly"
   coverFees
-  recurring
   theme="modern"
   successMode="callback"
   suggestedAmounts={[25, 50, 100, 500]}

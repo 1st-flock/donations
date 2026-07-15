@@ -47,12 +47,31 @@ export interface EmbedFund {
 	is_default: boolean;
 }
 
+export interface EmbedFeeBreakdown {
+	gross_cents: number;
+	fee_cents: number;
+	net_cents: number;
+}
+
+export interface EmbedFeePreview {
+	card: EmbedFeeBreakdown;
+	ach: EmbedFeeBreakdown;
+}
+
 export interface EmbedRates {
 	card_pct: number;
 	card_fixed_cents: number;
 	ach_pct: number;
 	ach_fixed_cents: number;
 	ach_cap_cents?: number | null;
+	/**
+	 * 1st Flock platform fee, folded into the donor-covered-fees gross-up so
+	 * the embed shows and charges the same total as the donate modal +
+	 * /calculate-fees preview. Decimal fraction + integer cents (e.g. 0.01 =>
+	 * 1%, 20 => $0.20). Optional for wire back-compat with older API builds.
+	 */
+	platform_fee_pct?: number;
+	platform_fee_fixed_cents?: number;
 }
 
 export interface EmbedTax {
@@ -123,10 +142,7 @@ export interface ConfirmDonor {
 	name: string;
 	/**
 	 * Donor email. Optional when ``is_anonymous=true`` on the parent
-	 * ``ConfirmInput``. Required for non-anonymous donations and ALWAYS
-	 * required for recurring (no email = no vault key to charge again
-	 * next cycle; the API rejects this with
-	 * ``anonymous_recurring_not_supported``).
+	 * ``ConfirmInput``; required for non-anonymous donations.
 	 */
 	email?: string;
 	address?: ConfirmAddress | null;
@@ -137,29 +153,27 @@ export interface ConfirmAllocation {
 	amount_cents: number;
 }
 
-export interface ConfirmRecurringSchedule {
-	interval: "weekly" | "monthly" | "annual";
-	interval_count?: number;
-	start_date: string;
-}
-
 /**
- * Masked card metadata captured by Collect.js's tokenize callback.
- * Required for the embed API to short-circuit billing-entry creation when
- * the same card is already in the donor's NMI customer vault. None of
- * these fields are PCI-restricted — they're the printed last4, network,
- * and expiration of the card.
+ * Masked card metadata captured at tokenization. Lets the embed API
+ * short-circuit billing-entry creation when the same card already exists
+ * in the donor's vault. None of these fields are PCI-restricted — the
+ * printed last4 + network (and expiry when available). The browser-side
+ * tokenized result does not expose card expiry, so exp is optional; the
+ * server recovers it from the stored payment method when omitted.
  */
 export interface ConfirmCardMetadata {
 	last4: string;
 	brand: string;
-	exp_month: number;
-	exp_year: number;
+	exp_month?: number;
+	exp_year?: number;
 }
 
 export interface ConfirmCardPayment {
 	type: "card";
+	/** Stored payment-method id (a vault handle), not a single-use token. */
 	card_token: string;
+	/** Merchant-scoped customer that owns the payment method. */
+	processor_customer_id?: string;
 	card_metadata?: ConfirmCardMetadata;
 }
 
@@ -174,13 +188,16 @@ export type ConfirmPayment = ConfirmCardPayment | ConfirmAchPayment;
 export interface ConfirmInput {
 	donor: ConfirmDonor;
 	allocations: ConfirmAllocation[];
-	frequency: "one_time" | "weekly" | "monthly" | "annual";
-	recurring_schedule?: ConfirmRecurringSchedule | null;
+	/**
+	 * The embed is one-time only. Embed donors are guests with no
+	 * platform account, so a recurring schedule created here would
+	 * belong to nobody; the API rejects any non-``one_time`` confirm.
+	 */
+	frequency: "one_time";
 	cover_fees?: boolean;
 	/**
 	 * When true, ``donor.email`` may be omitted and the church receives an
-	 * "Anonymous Donor" receipt. Anonymous + recurring is rejected by the
-	 * API (no email = no vault key to charge again next cycle).
+	 * "Anonymous Donor" receipt.
 	 */
 	is_anonymous?: boolean;
 	payment: ConfirmPayment;
@@ -199,6 +216,10 @@ export interface ConfirmResponse {
 	fee_cents: number;
 	amount_charged_cents: number;
 	payment_method: ConfirmPaymentMethod;
+	/**
+	 * Kept for wire compatibility. The embed only creates one-time
+	 * donations, so this is always null on new confirms.
+	 */
 	recurring_id?: string | null;
 }
 
@@ -297,6 +318,22 @@ export class BackendClient {
 
 	getConfig(): Promise<EmbedConfig> {
 		return this.request<EmbedConfig>("GET", "/v1/embed/config");
+	}
+
+	/**
+	 * Server-computed fee preview (integer cents), LIVE and uncached. The
+	 * fee UI displays these verbatim so the donor sees exactly the cent the
+	 * server charges for this merchant's current rate — no client gross-up,
+	 * no cached rates, no float rounding.
+	 */
+	calculateFees(
+		amountCents: number,
+		donorCoversFees: boolean,
+	): Promise<EmbedFeePreview> {
+		return this.request<EmbedFeePreview>("POST", "/v1/embed/calculate-fees", {
+			amount_cents: amountCents,
+			donor_covers_fees: donorCoversFees,
+		});
 	}
 
 	listFunds(): Promise<FundList> {
