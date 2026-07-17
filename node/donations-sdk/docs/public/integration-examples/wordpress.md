@@ -40,7 +40,7 @@ You do not need a secret key for a basic embed integration; copy that only if yo
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 4. Click **Preview** to see the rendered embed.
@@ -72,7 +72,7 @@ When you are ready to take real donations:
 1. Generate a live key pair in the Hub (environment set to **Live**).
 2. Edit the WordPress page.
 3. Replace the `pk_test_…` value in the snippet with the new `pk_live_…` value.
-4. Change the script `src` from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` to `https://payments.1stflock.com/v1/flock-donate.js`.
+4. Change the script `src` from `https://sandbox.payments.1stflock.com/v1.js` to `https://payments.1stflock.com/v1.js`.
 5. Update the page.
 
 That is the entire production cutover. The publishable key and the script host must change together — they are paired.
@@ -91,7 +91,7 @@ Inline (the default) renders the flow directly on the page. Switch to a launcher
   mode="modal"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 Or a side drawer that slides in from the right:
@@ -102,7 +102,7 @@ Or a side drawer that slides in from the right:
   mode="drawer"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 ### Constrain to a specific fund
@@ -116,7 +116,7 @@ If you want the page to give only to one fund (for example, a building campaign 
   funds="building"
   default-fund="building"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 The fund picker is hidden when only one fund is available.
@@ -130,7 +130,7 @@ Pick one of the four built-in presets — `modern` (default), `minimal`, `classi
   publishable-key="pk_test_REPLACE_ME"
   theme="classic"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 For per-organisation theming (logo, colours, fonts) without editing every page, configure the theme JSON in the Hub under **Donations Embed → Theme**.

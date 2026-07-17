@@ -21,10 +21,10 @@ The three artifacts version independently, but their initial GA releases ship to
 
 The browser embed bundle now ships from environment-specific hosts:
 
-- **Live mode** — `https://payments.1stflock.com/v1/flock-donate.js`, paired with `pk_live_…` publishable keys.
-- **Sandbox mode** — `https://sandbox.payments.1stflock.com/v1/flock-donate.js`, paired with `pk_test_…` publishable keys.
+- **Live mode** — `https://payments.1stflock.com/v1.js`, paired with `pk_live_…` publishable keys.
+- **Sandbox mode** — `https://sandbox.payments.1stflock.com/v1.js`, paired with `pk_test_…` publishable keys.
 
-The legacy single-host bundle at `https://embed.1stflock.com/v1/flock-donate.js` continues to resolve and serve the same bytes — existing integrations are not broken — but **new integrations should use the env-specific hosts** so the SDK can enforce the key/host pairing.
+The legacy single-host bundle at `https://embed.1stflock.com/v1.js` continues to resolve and serve the same bytes — existing integrations are not broken — but **new integrations should use the env-specific hosts** so the SDK can enforce the key/host pairing.
 
 ### Why the split
 
@@ -71,7 +71,7 @@ Initial general-availability release.
 - **Rate limits**: 60 req/min per browser key, 1000 req/min per secret key, 1000 req/min per Hub user.
 - **Sandbox cluster** at `https://api.sandbox.1stflock.com` with the same wire format and SDK code path.
 
-#### Browser embed (`@1st-flock/donations-embed`, `https://payments.1stflock.com/v1/flock-donate.js` for live and `https://sandbox.payments.1stflock.com/v1/flock-donate.js` for sandbox)
+#### Browser embed (`@1st-flock/donations-embed`, `https://payments.1stflock.com/v1.js` for live and `https://sandbox.payments.1stflock.com/v1.js` for sandbox)
 
 - **Web component** — `<flock-donate>` with eighteen configurable attributes covering keys, render modes, fund and frequency restrictions, fee coverage, recurring opt-in, themes, success modes, amount limits, language, analytics opt-out (`data-no-analytics`), and the trust-footer toggle.
 - **React wrapper** — `<FlockDonate>` from `@1st-flock/donations-embed-react`. Seventeen of the eighteen attributes are mapped as React props (e.g. `data-no-analytics` → `noAnalytics`); plus typed `on*` handlers for the five `CustomEvent`s. The one omitted prop is `trust-footer`; see [Browser Embed → trust-footer](./browser-embed#trust-footer) for a `ref`-based workaround pending the next minor wrapper release.

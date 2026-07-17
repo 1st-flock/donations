@@ -27,12 +27,12 @@ This page is the complete reference for both. For a 5-minute walkthrough that ge
 Load the script from our CDN. There is no other install step.
 
 ```html
-<script type="module" src="https://payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://payments.1stflock.com/v1.js"></script>
 ```
 
 The script is a versioned bundle pinned to v1 of the embed. Future major versions will ship under a new path so existing integrations are never silently upgraded.
 
-For sandbox / test-mode integrations, load the bundle from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` instead. The two hosts are paired with their respective key environments — `payments.1stflock.com` accepts `pk_live_…` keys; `sandbox.payments.1stflock.com` accepts `pk_test_…` keys. Mixing them throws on mount with a clear error.
+For sandbox / test-mode integrations, load the bundle from `https://sandbox.payments.1stflock.com/v1.js` instead. The two hosts are paired with their respective key environments — `payments.1stflock.com` accepts `pk_live_…` keys; `sandbox.payments.1stflock.com` accepts `pk_test_…` keys. Mixing them throws on mount with a clear error.
 
 > **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 :::
