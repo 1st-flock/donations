@@ -876,7 +876,7 @@ publish:r2:donations-sdk:
     # with usage telemetry.
     WRANGLER_SEND_METRICS: "false"
     R2_BUCKET: "donations-sdk-cdn"
-    R2_KEY_PREFIX: "donations-sdk"
+    R2_KEY_PREFIX: "donations-embed"
   script:
     # 1. Sanity-check that both required CI variables are set. Fail fast
     #    with a clear error rather than letting wrangler emit a generic
@@ -918,15 +918,22 @@ publish:r2:donations-sdk:
       VERSION="${CI_COMMIT_TAG#v}"
       echo "[publish:r2] version: ${VERSION}"
 
-      # Stage the four upload objects with the customer-visible filenames
-      # the Worker expects. tsup emits `index.iife.global.js`; the Worker
-      # serves it as `donations-sdk.js`. We copy (don't rename) so the
-      # original artifact stays in place for any downstream consumer.
+      # Stage the upload objects with the customer-visible filenames the
+      # Worker (infrastructure/src/workers/donations-sdk-router) actually reads:
+      # KEY_PREFIX="donations-embed", bundle filename "donations-embed.js",
+      # SRI/SBOM under the "sri/" and "sbom/" subpaths. tsup emits
+      # `index.iife.global.js`; we copy (don't rename) to the Worker's name so
+      # the original artifact stays in place for any downstream consumer.
+      MAJOR="${VERSION%%.*}"
       mkdir -p ci-artifacts/r2-upload
-      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-sdk.js
-      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-sdk.js.map
+      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-embed.js
+      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-embed.js.map
       cp node/donations-sdk/dist/sri.json                      "ci-artifacts/r2-upload/sri-v${VERSION}.json"
       cp node/donations-sdk/dist/sbom.json                     "ci-artifacts/r2-upload/sbom-v${VERSION}.json"
+      # Major-alias pointer the Worker resolves for `/v${MAJOR}.js` — plain
+      # semver-core text (validated by the router). Written LAST, after the
+      # versioned bundle is uploaded, so the alias never points at a missing key.
+      printf '%s' "${VERSION}" > "ci-artifacts/r2-upload/latest-v${MAJOR}.txt"
 
       # Hash every staged object so the upload log records what we
       # *intended* to send. The bundle hash also appears in dist/sri.json,
@@ -959,13 +966,16 @@ publish:r2:donations-sdk:
         etag="$(grep -oE 'etag[:=]?[[:space:]]*"?[a-f0-9]{32}"?' "/tmp/r2-upload-$(basename "${r2_key}").log" | head -n1 || true)"
         echo "[publish:r2]   stored — ${etag:-etag-not-parsed}"
       }
-      upload_object "ci-artifacts/r2-upload/donations-sdk.js"      "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js"     "application/javascript; charset=utf-8"
-      upload_object "ci-artifacts/r2-upload/donations-sdk.js.map"  "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js.map" "application/json; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-embed.js"     "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js"     "application/javascript; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-embed.js.map" "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js.map" "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sri-v${VERSION}.json"    "${R2_KEY_PREFIX}/sri/v${VERSION}.json"               "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sbom-v${VERSION}.json"   "${R2_KEY_PREFIX}/sbom/v${VERSION}.json"              "application/json; charset=utf-8"
+      # Promote the major alias LAST — only after the versioned bundle above is
+      # committed to R2 — so `/v${MAJOR}.js` can never resolve to a missing key.
+      upload_object "ci-artifacts/r2-upload/latest-v${MAJOR}.txt"   "${R2_KEY_PREFIX}/latest/v${MAJOR}.txt"               "text/plain; charset=utf-8"
 
-      # Final summary line — easier to grep than scrolling four ETags.
-      echo "[publish:r2] PUBLISHED 4 objects under ${R2_BUCKET}/${R2_KEY_PREFIX}/v${VERSION}/ (alias promotion is manual; see docs/operators/r2-publish-setup.md)"
+      # Final summary line — easier to grep than scrolling the ETags.
+      echo "[publish:r2] PUBLISHED bundle+map+sri+sbom under ${R2_BUCKET}/${R2_KEY_PREFIX}/v${VERSION}/ and promoted alias ${R2_KEY_PREFIX}/latest/v${MAJOR}.txt -> ${VERSION}"
   artifacts:
     when: always
     paths:
