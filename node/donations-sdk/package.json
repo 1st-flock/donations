@@ -1,6 +1,10 @@
 {
 	"name": "@1st-flock/donations-embed",
 	"version": "1.3.0",
+	"publishConfig": {
+		"registry": "https://registry.npmjs.org/",
+		"access": "public"
+	},
 	"description": "Embeddable browser donation flow web component for 1st Flock — registers <flock-donate>. Mounts the same React DonationFlow used by the public donate page so the SDK and the public page look and behave identically.",
 	"type": "module",
 	"main": "./dist/index.js",

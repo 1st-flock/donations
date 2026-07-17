@@ -1,6 +1,10 @@
 {
 	"name": "@1st-flock/donations-embed-node",
 	"version": "1.1.1",
+	"publishConfig": {
+		"registry": "https://registry.npmjs.org/",
+		"access": "public"
+	},
 	"description": "Server-side Node SDK for 1st Flock Donations Embed — typed API client + HMAC webhook verifier.",
 	"type": "module",
 	"main": "./dist/index.cjs",
