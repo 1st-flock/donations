@@ -984,6 +984,35 @@ publish:r2:donations-sdk:
   rules:
     - <<: *tag_release
 
+# --- donations-sdk-router Worker -> Cloudflare (serves embed.1stflock.com) ---
+# Deploys the router Worker's REAL code, replacing the Terraform placeholder
+# (cloudflare_workers_script.donations_sdk_router ships a 404 stub with
+# lifecycle.ignore_changes = [content], expecting Wrangler to own the body).
+# Runs AFTER publish:r2 so the freshly-deployed router immediately has a bundle
+# to serve. Reuses the same CLOUDFLARE_API_TOKEN as publish:r2 — it already
+# carries "Workers Scripts Write" (infrastructure/src/cloudflare_tokens.tf,
+# donations_ci_publish). The R2 binding + custom domains stay owned by Terraform
+# (wrangler.toml declares the same binding and NO routes, so there's no drift).
+deploy:worker:donations-sdk-router:
+  stage: publish
+  image: public.ecr.aws/docker/library/node:25-alpine
+  needs:
+    - publish:r2:donations-sdk
+  variables:
+    WRANGLER_SEND_METRICS: "false"
+  before_script:
+    - apk add --no-cache git
+    - npm install -g pnpm@10
+  script:
+    - 'test -n "${CLOUDFLARE_API_TOKEN:-}" || (echo "[deploy:worker] CLOUDFLARE_API_TOKEN is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 80)'
+    - 'test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || (echo "[deploy:worker] CLOUDFLARE_ACCOUNT_ID is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 81)'
+    - cd workers/donations-sdk-router
+    - pnpm install --frozen-lockfile
+    - pnpm exec wrangler deploy
+    - echo "[deploy:worker] donations-sdk-router deployed for tag ${CI_COMMIT_TAG}"
+  rules:
+    - <<: *tag_release
+
 # IMPORTANT: this job MUST wait for publish:node:donations-sdk to land
 # before publishing. The wrapper has
 # `peerDependencies: { "@1st-flock/donations-sdk": "^1.0.0" }`, so if
