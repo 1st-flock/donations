@@ -472,7 +472,11 @@ export class FlockDonate extends ReactiveElement {
 	 */
 	private _resolveInitialAmount(): number | undefined {
 		const fromAttr = this.amount;
-		if (typeof fromAttr === "number" && Number.isFinite(fromAttr) && fromAttr > 0) {
+		if (
+			typeof fromAttr === "number" &&
+			Number.isFinite(fromAttr) &&
+			fromAttr > 0
+		) {
 			return fromAttr;
 		}
 		try {
