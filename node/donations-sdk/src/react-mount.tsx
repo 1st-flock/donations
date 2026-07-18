@@ -415,6 +415,12 @@ export interface MountOptions {
 	 * fund and hides for single-fund orgs.
 	 */
 	disableFundPicker?: boolean;
+	/**
+	 * Pre-fill the donation amount in dollars. Carried by text-to-pay / branded
+	 * links as the `?amount=` query param (or the `amount` attribute); threaded
+	 * into the shared DonationFlow's `initialAmount`.
+	 */
+	initialAmount?: number;
 }
 
 export interface MountedFlow {
@@ -519,6 +525,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 										<DonationFlow
 											donationPageInfo={pageInfo}
 											returnUrl={current.returnUrl ?? null}
+											initialAmount={current.initialAmount}
 										/>
 									</DonationProvider>
 								</div>
