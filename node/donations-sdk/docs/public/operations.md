@@ -21,7 +21,7 @@ Operational policies for the Donations Embed: how we version, how long deprecati
 The Donations Embed follows [Semantic Versioning](https://semver.org/). Three things are versioned independently:
 
 - **The API** — the HTTP endpoints exposed at `https://api.1stflock.com`. The current major is **v1**; every endpoint is prefixed `/v1/embed/`. A future major version (`v2`) will live under `/v2/embed/` and will not silently break existing integrations.
-- **The browser embed bundle** — the JavaScript shipped at `https://payments.1stflock.com/v1/flock-donate.js` (live mode, paired with `pk_live_…` keys) and at `https://sandbox.payments.1stflock.com/v1/flock-donate.js` (sandbox mode, paired with `pk_test_…` keys). The current major is **v1**. A future v2 will ship at `/v2/flock-donate.js` on both hosts. Existing `<script src="…/v1/…">` tags will continue to work after a v2 is released.
+- **The browser embed bundle** — the JavaScript shipped at `https://payments.1stflock.com/v1.js` (live mode, paired with `pk_live_…` keys) and at `https://sandbox.payments.1stflock.com/v1.js` (sandbox mode, paired with `pk_test_…` keys). The current major is **v1**. A future v2 will ship at `/v2.js` on both hosts. Existing `<script src="…/v1.js">` tags will continue to work after a v2 is released.
 - **The server SDKs** — `@1st-flock/donations-embed-node`, `onefirstflock-donations-embed`, and the Go module. Each follows semver in its own package registry. The current major is **1.x.x** in every language. A future 2.x will ship under the same package name with a major-version bump.
 
 ### What "v1" guarantees

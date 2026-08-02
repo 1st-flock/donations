@@ -60,7 +60,7 @@ The good news: sandbox ACH still exercises every line of YOUR integration code (
 
 The key prefix is the only switch. There is no flag, no environment variable, no configuration file that toggles between sandbox and live — the SDK and embed look at the prefix on every call and route accordingly. Mixing keys is rejected at the API edge: a sandbox publishable key paired with a production secret key returns a `401`.
 
-The browser embed bundle is also environment-paired: load `https://payments.1stflock.com/v1/flock-donate.js` for live, and `https://sandbox.payments.1stflock.com/v1/flock-donate.js` for sandbox. The two hosts are paired with their key prefixes.
+The browser embed bundle is also environment-paired: load `https://payments.1stflock.com/v1.js` for live, and `https://sandbox.payments.1stflock.com/v1.js` for sandbox. The two hosts are paired with their key prefixes.
 
 > **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 
@@ -89,12 +89,12 @@ Paste this anywhere in the body of your HTML. Replace `pk_test_REPLACE_ME` with 
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 That single web component plus the script tag is the entire integration. The flow renders inline at the spot where you placed the tag. Set `mode="modal"` or `mode="drawer"` to render a launcher button that opens the flow in an overlay or side drawer instead.
 
-When you switch to live, change the script src to `https://payments.1stflock.com/v1/flock-donate.js` and the publishable key to your `pk_live_…` value at the same time — the two are paired.
+When you switch to live, change the script src to `https://payments.1stflock.com/v1.js` and the publishable key to your `pk_live_…` value at the same time — the two are paired.
 :::
 
 :::tab[React]
@@ -165,7 +165,7 @@ For an end-to-end Next.js example with the App Router and a webhook route handle
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 4. Update or publish the page.

@@ -229,6 +229,11 @@ export class FlockDonate extends ReactiveElement {
 	@property({ attribute: "max-amount", type: Number })
 	maxAmount: number | null = null;
 
+	// --- 15b. amount (explicit pre-fill; falls back to the ?amount= query
+	// param so text-to-pay / branded links can seed the amount) -----------
+	@property({ attribute: "amount", type: Number })
+	amount: number | null = null;
+
 	// --- 16. language -------------------------------------------------
 	@property()
 	language = "en";
@@ -455,7 +460,33 @@ export class FlockDonate extends ReactiveElement {
 			// For now we only honor the disable case; restriction by
 			// fund-id list is a future enhancement.
 			disableFundPicker: this.funds === "",
+			initialAmount: this._resolveInitialAmount(),
 		});
+	}
+
+	/**
+	 * Resolve the pre-fill amount (dollars): the explicit `amount` attribute
+	 * wins; otherwise read `?amount=` off the page URL so text-to-pay / branded
+	 * links seed the amount. Returns `undefined` for a missing / non-positive /
+	 * unparseable value.
+	 */
+	private _resolveInitialAmount(): number | undefined {
+		const fromAttr = this.amount;
+		if (
+			typeof fromAttr === "number" &&
+			Number.isFinite(fromAttr) &&
+			fromAttr > 0
+		) {
+			return fromAttr;
+		}
+		try {
+			const raw = new URLSearchParams(window.location.search).get("amount");
+			if (!raw) return undefined;
+			const parsed = Number.parseFloat(raw);
+			return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	private _renderLoadingPlaceholder(): void {

@@ -42,7 +42,7 @@ In the 1st Flock Hub:
   publishable-key="pk_test_REPLACE_ME"
   mode="inline"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 6. Click outside the Code Block to apply.
@@ -67,7 +67,7 @@ When you are ready to take real donations:
 2. Edit the page in Squarespace.
 3. Open the Code Block.
 4. Replace the `pk_test_…` value with the new `pk_live_…` value.
-5. In the same snippet, change the script `src` from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` to `https://payments.1stflock.com/v1/flock-donate.js`.
+5. In the same snippet, change the script `src` from `https://sandbox.payments.1stflock.com/v1.js` to `https://payments.1stflock.com/v1.js`.
 6. Save.
 
 The publishable key and the script host must change together — they are paired.
@@ -87,7 +87,7 @@ Squarespace Code Blocks default to the full width of the page section. Constrain
     mode="inline"
   ></flock-donate>
 </div>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 ### Modal launcher button
@@ -100,7 +100,7 @@ For a non-disruptive call-to-action that opens the flow in a modal:
   mode="modal"
   trigger-label="Give"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 ### Constrain to a specific fund
@@ -111,7 +111,7 @@ For a non-disruptive call-to-action that opens the flow in a modal:
   funds="missions"
   default-fund="missions"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 The full attribute reference is in [Browser Embed](../browser-embed).
@@ -131,7 +131,7 @@ The full attribute reference is in [Browser Embed](../browser-embed).
 >   }
 > </style>
 > <flock-donate publishable-key="pk_test_REPLACE_ME" mode="modal"></flock-donate>
-> <script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+> <script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 > ```
 
 > **Note:** **Squarespace's "Lock-page" feature blocks the script.** If your page is password-protected, the script tag still loads — but if you have Squarespace's "Lock entire site" enabled, the global page sets a CSP that blocks third-party scripts. Allowlist both `payments.1stflock.com` and `sandbox.payments.1stflock.com` in **Settings → Advanced → Code Injection → Headers** with the CSP recipe in [Compliance & Security](../compliance#csp-and-sri-recipe).

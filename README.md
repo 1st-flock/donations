@@ -1,93 +1,224 @@
-# Donations
+# 1st Flock Donations SDK
 
+Embeddable donation flow for churches and non-profits. Drop a single `<flock-donate>`
+web component into any page to accept one-time and recurring gifts — card or bank
+(ACH) — with fund allocation, fee-cover, recurring schedules, and a themeable UI.
+Server-side SDKs for Node and Python handle the API and webhook verification.
 
+[![donations-embed](https://img.shields.io/npm/v/@1st-flock/donations-embed?label=%401st-flock%2Fdonations-embed)](https://www.npmjs.com/package/@1st-flock/donations-embed)
+[![donations-embed-react](https://img.shields.io/npm/v/@1st-flock/donations-embed-react?label=%401st-flock%2Fdonations-embed-react)](https://www.npmjs.com/package/@1st-flock/donations-embed-react)
+[![donations-embed-node](https://img.shields.io/npm/v/@1st-flock/donations-embed-node?label=%401st-flock%2Fdonations-embed-node)](https://www.npmjs.com/package/@1st-flock/donations-embed-node)
+[![PyPI](https://img.shields.io/pypi/v/onefirstflock-donations-embed?label=onefirstflock-donations-embed)](https://pypi.org/project/onefirstflock-donations-embed/)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-## Getting started
+## Packages
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+| Package | Registry | Use it for |
+| --- | --- | --- |
+| [`@1st-flock/donations-embed`](https://www.npmjs.com/package/@1st-flock/donations-embed) | npm | The `<flock-donate>` browser web component — the donation flow itself. Framework-agnostic; inline / modal / drawer. |
+| [`@1st-flock/donations-embed-react`](https://www.npmjs.com/package/@1st-flock/donations-embed-react) | npm | React wrapper — `<FlockDonate>` with idiomatic props and typed event handlers. |
+| [`@1st-flock/donations-embed-node`](https://www.npmjs.com/package/@1st-flock/donations-embed-node) | npm | Server-side Node SDK — typed API client + HMAC webhook verifier. |
+| [`onefirstflock-donations-embed`](https://pypi.org/project/onefirstflock-donations-embed/) | PyPI | Server-side Python SDK — typed client, webhook signature verification, event models. |
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Every package ships from this repository at a matched version and is published on tag.
 
-## Add your files
+## Quick start
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### 1. CDN — any HTML page, no build step
+
+The fastest path to a working donor flow. Start in **sandbox** — load the bundle from
+the sandbox host and pair it with a `pk_test_…` key:
+
+```html
+<flock-donate
+  publishable-key="pk_test_8xK2zQ9m2nP4rT5vX7yZ"
+  mode="inline"
+></flock-donate>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
+```
+
+Open the page, walk the flow, and pay with sandbox card `4111 1111 1111 1111`,
+exp `10/29`, CVV `123`. You'll get a confirmation ID like `don_8a1b9c4d`, and the
+gift shows up in your 1st Flock hub within seconds with a **TEST** badge — no real
+money moves.
+
+**Going live** is two coordinated changes: point the script at the **live** host and
+swap in your `pk_live_…` key.
+
+```html
+<script type="module" src="https://payments.1stflock.com/v1.js"></script>
+```
+
+The host and the key prefix are paired, and the SDK enforces it: loading the **live**
+host with a `pk_test_…` key (or the **sandbox** host with a `pk_live_…` key) throws on
+mount with a clear message, so a mismatched copy-paste can never quietly run in the
+wrong environment.
+
+### 2. Bundler / TypeScript
+
+```bash
+npm install @1st-flock/donations-embed
+```
+
+```ts
+import "@1st-flock/donations-embed"; // side-effect import registers <flock-donate>
+```
+
+```html
+<flock-donate publishable-key="pk_test_8xK2zQ9m2nP4rT5vX7yZ"></flock-donate>
+```
+
+### 3. React
+
+```bash
+npm install @1st-flock/donations-embed @1st-flock/donations-embed-react
+```
+
+```tsx
+import { FlockDonate } from "@1st-flock/donations-embed-react";
+
+export function GivePage() {
+  return (
+    <FlockDonate
+      publishableKey="pk_test_8xK2zQ9m2nP4rT5vX7yZ"
+      mode="inline"
+      onComplete={(detail) => console.log("Gift complete:", detail.confirmationId)}
+    />
+  );
+}
+```
+
+In Next.js App Router, add `"use client"` — the component touches
+`window.customElements`, which isn't available during server rendering.
+
+### 4. Server — verify webhooks
+
+Never put a secret key or webhook secret in a browser. Handle those server-side.
+
+```ts
+// Node
+import express from "express";
+import { verifyWebhook, WebhookError } from "@1st-flock/donations-embed-node";
+
+app.post("/webhooks/flock", express.raw({ type: "application/json" }), (req, res) => {
+  try {
+    const event = verifyWebhook(req.body, req.header("flock-signature")!, process.env.FLOCK_WEBHOOK_SECRET!);
+    // handle event.type …
+    res.sendStatus(200);
+  } catch (err) {
+    if (err instanceof WebhookError) return res.sendStatus(401);
+    throw err;
+  }
+});
+```
+
+```python
+# Python
+from onefirstflock_donations_embed import verify_webhook, WebhookError
+
+@app.post("/webhooks/flock")
+async def flock_webhook(request):
+    try:
+        event = verify_webhook(await request.body(), request.headers["flock-signature"], WEBHOOK_SECRET)
+    except WebhookError:
+        return Response(status_code=401)
+    # handle event.type …
+    return Response(status_code=200)
+```
+
+## Keys, test vs. live
+
+The embed needs exactly one thing to render: a **publishable key**. Generate keys in
+the 1st Flock account portal under **Donations Setup → Embed Keys**.
+
+- **Publishable** (`pk_live_…` / `pk_test_…`) — safe to ship to a browser. Scoped to an
+  origin allowlist, so a leaked publishable key can't be used from a domain you don't control.
+- **Secret** (`sk_live_…` / `sk_test_…`) — server-side only, for the Node/Python SDKs and
+  webhook signing. **Never** ship a secret key to a browser.
+
+Environment is chosen by the **host you load from**, and the key prefix must match it:
+
+| Environment | Load from | Pair with |
+| --- | --- | --- |
+| Sandbox | `https://sandbox.payments.1stflock.com/v1.js` | `pk_test_…` |
+| Live | `https://payments.1stflock.com/v1.js` | `pk_live_…` |
+
+Sandbox routes to a test cluster — simulated cards and ACH, real webhook deliveries,
+gifts badged **TEST** and kept out of the production ledger. The SDK throws on mount if
+the host and key prefix don't match, so you can't accidentally run test keys in production
+or vice-versa.
+
+## CDN & versioning
+
+Each environment host serves the same three URL classes (`payments.1stflock.com` shown;
+`sandbox.payments.1stflock.com` is identical):
+
+| URL | What it is |
+| --- | --- |
+| `https://payments.1stflock.com/v1.js` | **Major-version alias** — always the latest `1.x` release. Recommended for most sites; picks up patches automatically. |
+| `https://payments.1stflock.com/v1.3.3/donations-embed.js` | **Pinned** to an exact version. Immutable. |
+| `https://payments.1stflock.com/sri/v1.3.3.json` | Subresource Integrity metadata (`{ integrity, size_bytes, algorithm, … }`) for that exact version. |
+
+For strict Content-Security-Policy or supply-chain requirements, pin to an exact
+version and add the SRI hash from the matching `/sri/…` file:
+
+```html
+<script
+  type="module"
+  src="https://payments.1stflock.com/v1.3.3/donations-embed.js"
+  integrity="sha384-77ho1Y9fH4MDaqEDhX45l1A8IR/ZIl5GbGqT8F9X/nmlbgsV3BAPYdMGRDdqwlx8"
+  crossorigin="anonymous"
+></script>
+```
+
+(The `integrity` value is published in `https://payments.1stflock.com/sri/v1.3.3.json`
+and changes with every version — pin the two together.)
+
+> **Legacy host.** An older single-host bundle at `https://embed.1stflock.com/v1.js`
+> still resolves and serves the same bytes, but it does **not** enforce the host/key
+> pairing (the key prefix alone decides the environment there). It is slated for
+> retirement — new integrations should use the `payments` / `sandbox.payments` hosts above.
+
+## Documentation
+
+Full reference — every `<flock-donate>` attribute, the theme-token catalogue, the
+webhook event taxonomy, and integration recipes for WordPress / Squarespace / Wix /
+Next.js — lives at **[1stflock.com/developers/donations-embed](https://1stflock.com/developers/donations-embed/)**.
+
+Per-package guides:
+
+- [Browser embed](./node/donations-sdk/README.md) — `@1st-flock/donations-embed`
+- [React wrapper](./node/donations-sdk-react/README.md) — `@1st-flock/donations-embed-react`
+- [Node server SDK](./node/donations-sdk-node/README.md) — `@1st-flock/donations-embed-node`
+- [Python server SDK](./python/donations-embed/README.md) — `onefirstflock-donations-embed`
+
+## Repository layout
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/1st-flock/donations.git
-git branch -M main
-git push -uf origin main
+node/
+  donations-sdk/        # @1st-flock/donations-embed        (browser web component)
+  donations-sdk-react/  # @1st-flock/donations-embed-react  (React wrapper)
+  donations-sdk-node/   # @1st-flock/donations-embed-node   (server Node SDK)
+python/
+  donations-embed/      # onefirstflock-donations-embed     (server Python SDK)
+cross-sdk-fixtures/     # shared fixtures asserting cross-SDK behavioural parity
+smoke/                  # post-publish smoke tests against the published artifacts
+workers/                # the CDN edge router that serves the versioned bundles
 ```
 
-## Integrate with your tools
+## Vendor neutrality
 
-* [Set up project integrations](https://gitlab.com/1st-flock/donations/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+These SDKs never name the underlying payment processor, bank-link service, or any other
+third-party vendor in customer-facing strings. Transactions carry vendor-neutral
+identifiers (`processor_transaction_id`, `processor_refund_id`,
+`processor_subscription_id`); failures route through 1st Flock's own message taxonomy.
+The underlying integrations are an implementation detail and may change without notice —
+your code never has to.
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+[MIT](./LICENSE) © 1st Flock, LLC.
+
+## Issues
+
+File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues).

@@ -101,20 +101,32 @@ For a sandbox-only environment, you may omit the live sources (`https://api.1stf
 
 ### Subresource Integrity (SRI)
 
-When you load the embed via `<script>` tag (rather than a bundler import), you can pin the bundle's hash so a tampered file is rejected by the browser. The current v1 SRI hash is published at `https://payments.1stflock.com/v1/INTEGRITY.txt` (live mode) and `https://sandbox.payments.1stflock.com/v1/INTEGRITY.txt` (sandbox mode), and is updated whenever the bundle changes (which is rare — minor v1 patches re-use the same hash unless the bytes change). The two environments share the same bundle bytes and therefore the same SRI hash.
+When you load the embed via `<script>` tag (rather than a bundler import), you can pin the bundle's hash so a tampered file is rejected by the browser. Because SRI ties a hash to an exact set of bytes, always pin against the **immutable, versioned** URL (`/<version>/donations-embed.js`) — never the mutable `/v1.js` major alias, which rolls forward on every patch and would break the hash.
+
+Each published version exposes its SRI metadata as JSON at `/sri/<version>.json`:
+
+```json
+{
+  "version": "1.3.3",
+  "bundle": "donations-embed.iife.js",
+  "integrity": "sha384-77ho1Y9fH4MDaqEDhX45l1A8IR/ZIl5GbGqT8F9X/nmlbgsV3BAPYdMGRDdqwlx8",
+  "size_bytes": 484710,
+  "algorithm": "sha384"
+}
+```
+
+Copy the `integrity` value into the tag, and point `src` at the matching version:
 
 ```html
 <script
   type="module"
-  src="https://payments.1stflock.com/v1/flock-donate.js"
-  integrity="sha384-<HASH_FROM_INTEGRITY_TXT>"
+  src="https://payments.1stflock.com/v1.3.3/donations-embed.js"
+  integrity="sha384-77ho1Y9fH4MDaqEDhX45l1A8IR/ZIl5GbGqT8F9X/nmlbgsV3BAPYdMGRDdqwlx8"
   crossorigin="anonymous"
 ></script>
 ```
 
-For sandbox / test-mode integrations, replace the `src` host with `https://sandbox.payments.1stflock.com/v1/flock-donate.js`. The `integrity` value is the same in both environments.
-
-The hash file is updated atomically — at any given moment, the hash you fetch matches the bundle that is being served. If you want to lock to a specific version forever, request a permanent versioned URL from your account manager (e.g. `https://payments.1stflock.com/v1.0.0/flock-donate.js`, or `https://sandbox.payments.1stflock.com/v1.0.0/flock-donate.js` for sandbox).
+For sandbox / test-mode integrations, replace the `src` host with `https://sandbox.payments.1stflock.com/v1.3.3/donations-embed.js`. Both environments serve byte-for-byte identical bundles for a given version, so the `integrity` value is the same on either host. Versioned URLs and their `/sri/<version>.json` files are public and permanent — pin to whichever version you have reviewed.
 
 > **Note:** SRI is optional. The bundle is served from a domain we control with TLS and HSTS; tampering at the network layer is already infeasible. SRI adds a defence-in-depth layer for high-security environments.
 

@@ -182,9 +182,7 @@ function buildGetPlatformFees(
  * fee UI does no client-side gross-up. This supersedes the config-rates path
  * above (which is cached and would go stale on a merchant rate change).
  */
-function buildGetFeePreview(
-	backend: BackendClient,
-): (
+function buildGetFeePreview(backend: BackendClient): (
 	amountDollars: number,
 	coverFees: boolean,
 ) => Promise<{
@@ -305,20 +303,37 @@ function buildOnCreateDonation(
 
 		let payment: ConfirmInput["payment"];
 		if (paymentMethodType === "ach") {
-			const plaidPublicToken =
-				(data as { plaid_public_token?: string }).plaid_public_token ?? "";
-			const plaidAccountId =
-				(data as { plaid_account_id?: string }).plaid_account_id ?? "";
-			if (!plaidPublicToken || !plaidAccountId) {
-				throw new Error(
-					"ACH confirm missing plaid_public_token / plaid_account_id",
-				);
+			// Manual ACH (donor typed routing/account) is identifiable by the
+			// presence of ``manual_ach``; otherwise the ACH came from Plaid.
+			const manualAch = (
+				data as {
+					manual_ach?: {
+						holder_name: string;
+						routing_number: string;
+						account_number: string;
+						account_type: "checking" | "savings";
+						holder_type: "personal" | "business";
+					};
+				}
+			).manual_ach;
+			if (manualAch) {
+				payment = { type: "ach", manual: manualAch };
+			} else {
+				const plaidPublicToken =
+					(data as { plaid_public_token?: string }).plaid_public_token ?? "";
+				const plaidAccountId =
+					(data as { plaid_account_id?: string }).plaid_account_id ?? "";
+				if (!plaidPublicToken || !plaidAccountId) {
+					throw new Error(
+						"ACH confirm missing plaid_public_token / plaid_account_id or manual_ach",
+					);
+				}
+				payment = {
+					type: "ach",
+					bank_public_token: plaidPublicToken,
+					bank_account_id: plaidAccountId,
+				};
 			}
-			payment = {
-				type: "ach",
-				bank_public_token: plaidPublicToken,
-				bank_account_id: plaidAccountId,
-			};
 		} else {
 			const tr = (data as { payment_tokenize_result?: TokenizeResult })
 				.payment_tokenize_result;
@@ -400,6 +415,12 @@ export interface MountOptions {
 	 * fund and hides for single-fund orgs.
 	 */
 	disableFundPicker?: boolean;
+	/**
+	 * Pre-fill the donation amount in dollars. Carried by text-to-pay / branded
+	 * links as the `?amount=` query param (or the `amount` attribute); threaded
+	 * into the shared DonationFlow's `initialAmount`.
+	 */
+	initialAmount?: number;
 }
 
 export interface MountedFlow {
@@ -504,6 +525,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 										<DonationFlow
 											donationPageInfo={pageInfo}
 											returnUrl={current.returnUrl ?? null}
+											initialAmount={current.initialAmount}
 										/>
 									</DonationProvider>
 								</div>

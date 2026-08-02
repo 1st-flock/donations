@@ -48,9 +48,14 @@
 #                                 a tag matching `^go/donations-sdk/v`
 #                                 from ever firing this stage.
 #
+# npm publishing uses TRUSTED PUBLISHING (OIDC) — no NPM_TOKEN. GitLab mints an
+# `NPM_ID_TOKEN` id_token per publish job (aud "npm:registry.npmjs.org") and npm
+# 11.5.1+ exchanges it for a short-lived publish token. Requires: the package's
+# Trusted Publisher configured on npmjs.com (this GitLab project + `.gitlab-ci.yml`,
+# action = npm publish) and GitLab.com SaaS shared runners. The old NPM_TOKEN CI
+# variable is no longer read and can be deleted.
+#
 # Required CI variables (operator must set once; mark as "Masked"):
-#   - NPM_TOKEN   — automation token from npmjs.com (publish scope =
-#                   @1st-flock). Used by the three node:* publish jobs.
 #   - PYPI_TOKEN  — token from pypi.org (scope =
 #                   onefirstflock-donations-sdk). Used by the python
 #                   publish job. MUST be account-scoped for the first
@@ -636,6 +641,7 @@ test:r2-publish:dry-run:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   variables:
     GITLEAKS_VERSION: "8.30.1"
+    OSV_SCANNER_VERSION: "2.4.0"
   before_script:
     - apk add --no-cache bash git openssl python3 py3-pip curl tar
     - |
@@ -646,6 +652,17 @@ test:r2-publish:dry-run:
       esac
       curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" \
         | tar -xz -C /usr/local/bin gitleaks && gitleaks version
+    # osv-scanner for the vuln-scan gate. npm retired the audit REST
+    # endpoint pnpm audit used (it 410s), so vuln-scan.sh now scans the
+    # pnpm lockfile against OSV.dev. Go static binary — runs on Alpine.
+    - |
+      case "$(uname -m)" in
+        x86_64) OSV_ARCH=amd64 ;;
+        aarch64|arm64) OSV_ARCH=arm64 ;;
+        *) echo "[osv-scanner] unsupported arch: $(uname -m)" >&2; exit 1 ;;
+      esac
+      curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${OSV_ARCH}" \
+        -o /usr/local/bin/osv-scanner && chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
     # Auto-bump every manifest to the tag's version so the manifest
     # never has to be hand-bumped pre-tag. This is the "tag IS the
     # version" model: main can keep manifests at the LAST released
@@ -781,16 +798,24 @@ security:python:donations-sdk:
 
 publish:node:donations-sdk:
   extends: .publish_node_base
+  # Trusted publishing (OIDC): GitLab mints this id_token; npm 11.5.1+ exchanges
+  # it for a short-lived npmjs.org publish token — no long-lived NPM_TOKEN.
+  id_tokens:
+    NPM_ID_TOKEN:
+      aud: "npm:registry.npmjs.org"
   needs:
     - security:node:donations-sdk
     - smoke:e2e:structural
   script:
     - cd node/donations-sdk
-    # NPM_TOKEN is set as a Masked + Protected CI variable in the project's
-    # CI/CD settings. The .npmrc is local to this job and never committed.
-    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     - pnpm build
-    - pnpm publish --access public --no-git-checks
+    # Publish via the npm CLI (pnpm does not do the OIDC exchange). Re-map the
+    # @1st-flock scope to npmjs.org for THIS publish — the repo-root .npmrc
+    # points it at the private GitLab registry for installs, which would
+    # otherwise be the publish target. npm auto-uses NPM_ID_TOKEN for auth and
+    # (public repo) auto-generates provenance.
+    - echo "@1st-flock:registry=https://registry.npmjs.org/" > .npmrc
+    - npm publish --access public
     - rm -f .npmrc
   rules:
     - <<: *tag_release
@@ -852,7 +877,7 @@ publish:r2:donations-sdk:
     # with usage telemetry.
     WRANGLER_SEND_METRICS: "false"
     R2_BUCKET: "donations-sdk-cdn"
-    R2_KEY_PREFIX: "donations-sdk"
+    R2_KEY_PREFIX: "donations-embed"
   script:
     # 1. Sanity-check that both required CI variables are set. Fail fast
     #    with a clear error rather than letting wrangler emit a generic
@@ -894,15 +919,22 @@ publish:r2:donations-sdk:
       VERSION="${CI_COMMIT_TAG#v}"
       echo "[publish:r2] version: ${VERSION}"
 
-      # Stage the four upload objects with the customer-visible filenames
-      # the Worker expects. tsup emits `index.iife.global.js`; the Worker
-      # serves it as `donations-sdk.js`. We copy (don't rename) so the
-      # original artifact stays in place for any downstream consumer.
+      # Stage the upload objects with the customer-visible filenames the
+      # Worker (infrastructure/src/workers/donations-sdk-router) actually reads:
+      # KEY_PREFIX="donations-embed", bundle filename "donations-embed.js",
+      # SRI/SBOM under the "sri/" and "sbom/" subpaths. tsup emits
+      # `index.iife.global.js`; we copy (don't rename) to the Worker's name so
+      # the original artifact stays in place for any downstream consumer.
+      MAJOR="${VERSION%%.*}"
       mkdir -p ci-artifacts/r2-upload
-      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-sdk.js
-      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-sdk.js.map
+      cp node/donations-sdk/dist/index.iife.global.js          ci-artifacts/r2-upload/donations-embed.js
+      cp node/donations-sdk/dist/index.iife.global.js.map      ci-artifacts/r2-upload/donations-embed.js.map
       cp node/donations-sdk/dist/sri.json                      "ci-artifacts/r2-upload/sri-v${VERSION}.json"
       cp node/donations-sdk/dist/sbom.json                     "ci-artifacts/r2-upload/sbom-v${VERSION}.json"
+      # Major-alias pointer the Worker resolves for `/v${MAJOR}.js` — plain
+      # semver-core text (validated by the router). Written LAST, after the
+      # versioned bundle is uploaded, so the alias never points at a missing key.
+      printf '%s' "${VERSION}" > "ci-artifacts/r2-upload/latest-v${MAJOR}.txt"
 
       # Hash every staged object so the upload log records what we
       # *intended* to send. The bundle hash also appears in dist/sri.json,
@@ -935,18 +967,57 @@ publish:r2:donations-sdk:
         etag="$(grep -oE 'etag[:=]?[[:space:]]*"?[a-f0-9]{32}"?' "/tmp/r2-upload-$(basename "${r2_key}").log" | head -n1 || true)"
         echo "[publish:r2]   stored — ${etag:-etag-not-parsed}"
       }
-      upload_object "ci-artifacts/r2-upload/donations-sdk.js"      "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js"     "application/javascript; charset=utf-8"
-      upload_object "ci-artifacts/r2-upload/donations-sdk.js.map"  "${R2_KEY_PREFIX}/v${VERSION}/donations-sdk.js.map" "application/json; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-embed.js"     "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js"     "application/javascript; charset=utf-8"
+      upload_object "ci-artifacts/r2-upload/donations-embed.js.map" "${R2_KEY_PREFIX}/v${VERSION}/donations-embed.js.map" "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sri-v${VERSION}.json"    "${R2_KEY_PREFIX}/sri/v${VERSION}.json"               "application/json; charset=utf-8"
       upload_object "ci-artifacts/r2-upload/sbom-v${VERSION}.json"   "${R2_KEY_PREFIX}/sbom/v${VERSION}.json"              "application/json; charset=utf-8"
+      # Promote the major alias LAST — only after the versioned bundle above is
+      # committed to R2 — so `/v${MAJOR}.js` can never resolve to a missing key.
+      upload_object "ci-artifacts/r2-upload/latest-v${MAJOR}.txt"   "${R2_KEY_PREFIX}/latest/v${MAJOR}.txt"               "text/plain; charset=utf-8"
 
-      # Final summary line — easier to grep than scrolling four ETags.
-      echo "[publish:r2] PUBLISHED 4 objects under ${R2_BUCKET}/${R2_KEY_PREFIX}/v${VERSION}/ (alias promotion is manual; see docs/operators/r2-publish-setup.md)"
+      # Final summary line — easier to grep than scrolling the ETags.
+      echo "[publish:r2] PUBLISHED bundle+map+sri+sbom under ${R2_BUCKET}/${R2_KEY_PREFIX}/v${VERSION}/ and promoted alias ${R2_KEY_PREFIX}/latest/v${MAJOR}.txt -> ${VERSION}"
   artifacts:
     when: always
     paths:
       - ci-artifacts/r2-upload/
     expire_in: 30 days
+  rules:
+    - <<: *tag_release
+
+# --- donations-sdk-router Worker -> Cloudflare (serves embed.1stflock.com) ---
+# Deploys the router Worker's REAL code, replacing the Terraform placeholder
+# (cloudflare_workers_script.donations_sdk_router ships a 404 stub with
+# lifecycle.ignore_changes = [content], expecting Wrangler to own the body).
+# Runs AFTER publish:r2 so the freshly-deployed router immediately has a bundle
+# to serve. Reuses the same CLOUDFLARE_API_TOKEN as publish:r2 — it already
+# carries "Workers Scripts Write" (infrastructure/src/cloudflare_tokens.tf,
+# donations_ci_publish). The R2 binding + custom domains stay owned by Terraform
+# (wrangler.toml declares the same binding and NO routes, so there's no drift).
+deploy:worker:donations-sdk-router:
+  stage: publish
+  image: public.ecr.aws/docker/library/node:25-alpine
+  needs:
+    - publish:r2:donations-sdk
+  variables:
+    WRANGLER_SEND_METRICS: "false"
+  before_script:
+    - apk add --no-cache git
+    - npm install -g pnpm@10
+    # Silences the root .npmrc ${GITLAB_NPM_TOKEN} warning (the router has no
+    # private @1st-flock deps, but pnpm still reads the repo-root .npmrc).
+    - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
+  script:
+    - 'test -n "${CLOUDFLARE_API_TOKEN:-}" || (echo "[deploy:worker] CLOUDFLARE_API_TOKEN is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 80)'
+    - 'test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || (echo "[deploy:worker] CLOUDFLARE_ACCOUNT_ID is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 81)'
+    - cd workers/donations-sdk-router
+    # --ignore-workspace: the router is NOT a donations pnpm-workspace member;
+    # without this pnpm walks up to the workspace root and tries to install the
+    # private @1st-flock/* deps (404 — this job has no registry auth). The
+    # router's deps are all public (wrangler + workers-types).
+    - pnpm install --ignore-workspace
+    - pnpm exec wrangler deploy
+    - echo "[deploy:worker] donations-sdk-router deployed for tag ${CI_COMMIT_TAG}"
   rules:
     - <<: *tag_release
 
@@ -958,6 +1029,10 @@ publish:r2:donations-sdk:
 # dep. The explicit `needs:` ordering makes that race impossible.
 publish:node:donations-sdk-react:
   extends: .publish_node_base
+  # Trusted publishing (OIDC) — see publish:node:donations-sdk.
+  id_tokens:
+    NPM_ID_TOKEN:
+      aud: "npm:registry.npmjs.org"
   needs:
     - security:node:donations-sdk-react
     - smoke:e2e:structural
@@ -967,23 +1042,27 @@ publish:node:donations-sdk-react:
     # React wrapper resolves at build time exist on disk.
     - cd node/donations-sdk && pnpm build && cd "${CI_PROJECT_DIR}"
     - cd node/donations-sdk-react
-    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     - pnpm build
-    - pnpm publish --access public --no-git-checks
+    - echo "@1st-flock:registry=https://registry.npmjs.org/" > .npmrc
+    - npm publish --access public
     - rm -f .npmrc
   rules:
     - <<: *tag_release
 
 publish:node:donations-sdk-node:
   extends: .publish_node_base
+  # Trusted publishing (OIDC) — see publish:node:donations-sdk.
+  id_tokens:
+    NPM_ID_TOKEN:
+      aud: "npm:registry.npmjs.org"
   needs:
     - security:node:donations-sdk-node
     - smoke:e2e:structural
   script:
     - cd node/donations-sdk-node
-    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     - pnpm build
-    - pnpm publish --access public --no-git-checks
+    - echo "@1st-flock:registry=https://registry.npmjs.org/" > .npmrc
+    - npm publish --access public
     - rm -f .npmrc
   rules:
     - <<: *tag_release

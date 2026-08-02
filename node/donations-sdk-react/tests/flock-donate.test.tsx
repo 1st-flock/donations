@@ -350,8 +350,8 @@ describe("FlockDonate — CDN/key cross-mismatch enforcement", () => {
 	}
 
 	function loggedMessages(spy: ReturnType<typeof vi.spyOn>): string[] {
-		return spy.mock.calls.map((args) =>
-			args.map((a) => (typeof a === "string" ? a : "")).join(" "),
+		return spy.mock.calls.map((args: unknown[]) =>
+			args.map((a: unknown) => (typeof a === "string" ? a : "")).join(" "),
 		);
 	}
 

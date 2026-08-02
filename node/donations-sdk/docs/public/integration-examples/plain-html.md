@@ -51,7 +51,7 @@ Save the following as `give.html` (or paste it into an existing page). Replace `
     mode="inline"
   ></flock-donate>
 
-  <script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+  <script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 </body>
 </html>
 ```
@@ -76,7 +76,7 @@ When you are ready to take real donations:
 1. Generate a live key pair in the Hub (environment set to **Live**).
 2. Open `give.html`.
 3. Replace the `pk_test_…` value with the new `pk_live_…` value.
-4. Change the script `src` from `https://sandbox.payments.1stflock.com/v1/flock-donate.js` to `https://payments.1stflock.com/v1/flock-donate.js`.
+4. Change the script `src` from `https://sandbox.payments.1stflock.com/v1.js` to `https://payments.1stflock.com/v1.js`.
 5. Save and re-deploy.
 
 The publishable key and the script host must change together — they are paired.
@@ -95,7 +95,7 @@ A non-disruptive call-to-action. The button renders inline; clicking it opens th
   mode="modal"
   trigger-label="Support our work"
 ></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 ### Multiple embeds on one page
@@ -118,7 +118,7 @@ You can place several `<flock-donate>` elements on the same page — for example
   <flock-donate publishable-key="pk_test_REPLACE_ME" funds="missions" default-fund="missions"></flock-donate>
 </section>
 
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 ```
 
 The script tag only needs to load once per page; all `<flock-donate>` elements share the same module.
@@ -129,7 +129,7 @@ To trigger your own analytics or thank-you UI when a donation completes:
 
 ```html
 <flock-donate publishable-key="pk_test_REPLACE_ME"></flock-donate>
-<script type="module" src="https://sandbox.payments.1stflock.com/v1/flock-donate.js"></script>
+<script type="module" src="https://sandbox.payments.1stflock.com/v1.js"></script>
 <script>
   window.addEventListener("flock-donation-complete", (event) => {
     const { confirmationId, amount, fund } = event.detail;
