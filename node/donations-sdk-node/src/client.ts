@@ -39,7 +39,7 @@ import type {
  * {@link Client.environment}.
  *
  * - `"live"` — constructed with a `sk_live_*` production key. All API
- *   traffic, NMI charges, Plaid transfers, and webhook deliveries on
+ *   traffic, processor charges, Plaid transfers, and webhook deliveries on
  *   this client target production.
  * - `"test"` — constructed with a `sk_test_*` sandbox key. All API
  *   traffic, processor activity, and webhook deliveries target the

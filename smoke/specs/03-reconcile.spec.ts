@@ -14,7 +14,7 @@
  * NOT covered (deliberately — these need a hub user session OR live in
  * a different app):
  *   - Hub UI Donations dashboard view (lives in finance-app).
- *   - NMI sandbox merchant portal settlement check (out of band).
+ *   - processor sandbox merchant portal settlement check (out of band).
  *   - Tax statement preview (lives in finance-app).
  */
 import { test, expect } from "@playwright/test";

@@ -7,7 +7,7 @@
  *   2. Wait for <flock-donate> to register and call /v1/embed/config
  *      (proven by the amount-step rendering with suggested-amount pills).
  *   3. Walk amount → frequency → fund → cover-fees → donor → payment.
- *   4. Tokenize the NMI canonical sandbox card via the embed's
+ *   4. Tokenize the processor canonical sandbox card via the embed's
  *      Collect.js mount.
  *   5. Confirm — server posts to /v1/embed/sessions/:id/confirm,
  *      records a Donation row, fires donation.completed via the

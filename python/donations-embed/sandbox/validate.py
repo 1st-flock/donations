@@ -9,7 +9,7 @@ sandbox sk, and exercises the four customer-facing surfaces the
                            ``test_real_donor_flow.py`` card flow.
   2. ``get_donation``    — must round-trip the same row.
   3. ``refund_donation`` — partial refund (1c) against the real donation,
-                           which the embed forwards to NMI sandbox; the
+                           which the embed forwards to the processor sandbox; the
                            response carries a real ``processor_refund_id``.
   4. ``test_webhook``    — fires a synthetic ``donation.completed`` event;
                            the orchestrator's webhook sink captures the

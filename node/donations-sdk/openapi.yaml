@@ -1499,7 +1499,7 @@ components:
       description: |
         Per-method donor-facing availability flags. The embed widget MUST
         hide the corresponding payment-method tab when the flag is false.
-        Card and ACH activate independently inside NMI — card boards
+        Card and ACH activate independently inside the payment processor — card boards
         immediately at merchant boarding; ACH flips later after a
         separate underwriting cycle. Donors who try to pay via an
         inactive method would hit a processor error at submit time, so

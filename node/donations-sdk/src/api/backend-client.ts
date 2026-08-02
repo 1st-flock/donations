@@ -82,7 +82,7 @@ export interface EmbedTax {
 /**
  * Per-method donor-facing availability flags. The embed widget MUST
  * hide the corresponding payment-method tab when the flag is false.
- * NMI underwrites card and ACH independently — card boards
+ * processor underwrites card and ACH independently — card boards
  * immediately at merchant boarding; ACH flips later after a separate
  * underwriting cycle on the bank side. Donors who try to pay via a
  * method that hasn't activated would hit a processor error at submit

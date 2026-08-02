@@ -111,7 +111,7 @@ The first run takes ~3 min (Chromium download). Subsequent runs are ~90s.
 | Serve `fixtures/donor-page.html` on `localhost:5174` | Static HTTP server in `globalSetup`               | preview reachable |
 | Visit page in Chromium                            | `page.goto("http://localhost:5174")`                 | `<flock-donate>` element registers |
 | Walk amount → frequency → fund → cover-fees → donor → payment | Click sequence on shadow-DOM testids       | each step advances |
-| Tokenize sandbox card via Collect.js              | NMI Collect.js iframe inside payment-step           | `card-token-status` becomes "Saved" |
+| Tokenize sandbox card via Collect.js              | the processor's hosted collection script iframe inside payment-step           | `card-token-status` becomes "Saved" |
 | Confirm                                           | `POST /v1/embed/sessions/:id/confirm`               | `confirmation_id`, `donation_id` in response |
 | Wait for `donation.completed` webhook             | Poll local receiver JSONL for matching event_type   | event arrives < 60s |
 
@@ -145,7 +145,7 @@ Two GitLab jobs in `donations/.gitlab-ci.yml`:
      `arn:aws:iam::<account-id>:role/ci-cd/gitlab-ci-ecs-deployer`
      (the OIDC-trusted role defined in `infrastructure/src/iam.tf`).
      The job assumes this role via GitLab OIDC, then pulls the
-     `nmi/credentials-dev` and `plaid/credentials-dev` secrets from
+     `the payment processor/credentials-dev` and `plaid/credentials-dev` secrets from
      AWS Secrets Manager (defined in `infrastructure/src/secrets.tf`)
      and re-shapes their JSON keys into the env-var names the
      orchestrator expects. See `.env.example` for the JSON-key →
