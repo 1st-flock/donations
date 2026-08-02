@@ -24,7 +24,7 @@
  *     pipeline IS exercised end-to-end by every donor flow in spec 02 —
  *     a successful donation goes through every stage verify-flow simulates,
  *     so a green spec 02 transitively proves the verify pipeline works
- *     against real NMI sandbox.
+ *     against real processor sandbox.
  */
 import { test, expect } from "@playwright/test";
 
