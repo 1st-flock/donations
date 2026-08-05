@@ -17,6 +17,15 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.4.1 — 2026-08-05
+
+### Fixed
+- Browser embed: a fund split that lands on a half dollar now shows both decimal
+  places. An even 50/50 split of a $105.00 gift rendered as `$52.5` beside the
+  `$105.00` it was derived from; it now reads `$52.50`. Whole-dollar splits show
+  as `$50.00` rather than `$50`. Suggested-amount buttons are unaffected — those
+  are whole dollars by design.
+
 ## v1.1+ — Hostname split
 
 The browser embed bundle now ships from environment-specific hosts:
