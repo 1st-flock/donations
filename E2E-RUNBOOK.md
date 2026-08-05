@@ -2,7 +2,7 @@
 
 This runbook walks an operator through the **complete happy path** from a brand
 new church signing up at 1st Flock to a $5 donation appearing in that church's
-NMI sandbox merchant settlement report. It is the same flow the automated
+processor sandbox merchant settlement report. It is the same flow the automated
 smoke test in `donations/smoke/` exercises on every release tag.
 
 **Estimated total time**
@@ -10,13 +10,13 @@ smoke test in `donations/smoke/` exercises on every release tag.
 | Mode                                                | Time              |
 | --------------------------------------------------- | ----------------- |
 | Sandbox (auto-approved underwriting, fast-path)     | **~30 minutes**   |
-| Production (real NMI underwriting, real bank docs)  | **~2 business days** |
+| Production (real processor underwriting, real bank docs)  | **~2 business days** |
 
 **Roles**
 
 | Role            | What they do                                                          |
 | --------------- | --------------------------------------------------------------------- |
-| Church admin    | Phases A–B: signs up, submits NMI application, mints embed keys       |
+| Church admin    | Phases A–B: signs up, submits processor application, mints embed keys       |
 | Web developer   | Phase C: drops the `<flock-donate>` snippet into the church's site    |
 | Donor           | Phase D: visits a donate page, fills out the form, gives $5           |
 | Bookkeeper      | Phase E: confirms settlement + reconciles to a fund                   |
@@ -29,7 +29,7 @@ smoke test in `donations/smoke/` exercises on every release tag.
 - URLs below assume the **production** suite (`*.1stflock.com`). For staging,
   substitute `*-staging.1stflock.com` and ensure `STAGING_*` env vars in
   `donations/smoke/.env.example` are set.
-- All sandbox card flows use the canonical NMI test PAN
+- All sandbox card flows use the canonical processor test PAN
   `4111 1111 1111 1111`, exp `10/29`, CVV `123`.
 
 ---
@@ -68,7 +68,7 @@ smoke test in `donations/smoke/` exercises on every release tag.
   `data-testid="embed-keys-section-header"` and
   `data-testid="embed-keys-locked-banner"` are both present pre-approval.
 
-### A4. Submit NMI sub-merchant application
+### A4. Submit processor sub-merchant application
 
 - **URL**: still `/donations-setup` → scroll to "Merchant Application" card →
   click "Start Application" → multi-step form.
@@ -76,13 +76,13 @@ smoke test in `donations/smoke/` exercises on every release tag.
   routing + account, business address, beneficial owner(s) info, contact
   phone + email, business website.
 - **Backend**: `PUT /v1/merchant/application` populates structured fields,
-  then `POST /v1/merchant/onboarding` submits to NMI.
+  then `POST /v1/merchant/onboarding` submits to the processor.
 - **Expected**: green toast "Application submitted for underwriting".
   Merchant Application card transitions to status `submitted` → `under_review`.
 - **Common failure**:
   - 400 `church_not_found` → the user's session has no `church_id`. Log out
     and back in.
-  - 409 from NMI on banking validation → routing number or DDA failed
+  - 409 from the processor on banking validation → routing number or DDA failed
     pre-screen. Re-enter exactly as on a voided check.
 - **Smoke test**: posts directly to `PUT /v1/merchant/application` with a
   fixture of valid sandbox data, then `POST /v1/merchant/onboarding`, asserts
@@ -101,13 +101,13 @@ smoke test in `donations/smoke/` exercises on every release tag.
   (e.g. via direct API call) with a value not in `VALID_DOCUMENT_TYPES`
   (see `app/api/v1/endpoints/finance/connect.py` line ~780). Stick to the
   dropdown.
-- **Smoke test**: skips doc upload in **sandbox** mode (NMI sandbox
+- **Smoke test**: skips doc upload in **sandbox** mode (processor sandbox
   auto-approves without docs); in **production** mode this is a manual ops
   step before the smoke can run.
 
 ### A6. Wait for underwriter approval — or fast-path in sandbox
 
-**Production**: NMI underwriting takes 1–2 business days. Wait for the
+**Production**: processor underwriting takes 1–2 business days. Wait for the
 `application.merchant_boarded` webhook. The Merchant Application card flips
 to `Approved · Charges Enabled · Payouts Enabled`.
 
@@ -249,13 +249,13 @@ under the hood via `scripts/seed-test-tenant.sh`.
 - **Expected**: 5 stages, all `passed`, within ~15 seconds:
   1. `key_validation` — key found, scoped to org, not revoked
   2. `session_creation` — merchant has tokenization key + API key
-  3. `card_tokenization` — sandbox PAN tokenized via NMI Customer Vault
+  3. `card_tokenization` — sandbox PAN tokenized via the processor's vault
   4. `nmi_sale_call` — $0.50 sandbox sale completes (`transact.php`)
   5. `auto_refund` — immediate refund of the just-created sale
 - **Common failures**:
-  - Stage 2 fails `merchant has no NMI API key` → boarding incomplete on
+  - Stage 2 fails `merchant has no processor API key` → boarding incomplete on
     the merchant side; webhooks haven't synced. Wait or re-check A6.
-  - Stage 4 fails with NMI gateway error → check that
+  - Stage 4 fails with the processor gateway error → check that
     `NMI_PARTNER_API_URL` points at `sandbox.nmi.com` for sandbox keys,
     not `secure.nmi.com`. Confirmed in
     `app/services/finance/embed/verify_flow.py`.
@@ -362,7 +362,7 @@ Steps (per `src/steps/step-names.ts`):
   - `[data-testid="success-method"]` → `Visa ending in 1111`
   - `[data-testid="success-confirmation"]` → confirmation id `cnf_…`
 - **Common failures**:
-  - "Payment declined" banner → check the test card uses NMI's canonical
+  - "Payment declined" banner → check the test card uses the processor's canonical
     sandbox PAN; AVS-fail PANs (`4000…0002` etc.) decline by design.
   - Spinner that never resolves → the page's origin isn't in the
     allowlist; check the browser network tab for a 403 on
@@ -377,7 +377,7 @@ Within ~2 minutes:
 | Hub UI: Webhooks → Deliveries                       | New row, event_type `donation.completed`, status `delivered`               |
 | Hub UI: Donations dashboard (lives in finance-app)  | New row, $5.00, donor email, fund name, status `completed`                 |
 | Donor's email inbox                                 | Receipt with subject "Thank you for your gift to …"                        |
-| NMI sandbox merchant portal                         | New `sale` transaction in the sandbox merchant's transaction history       |
+| processor sandbox merchant portal                         | New `sale` transaction in the sandbox merchant's transaction history       |
 
 - **Backend confirmation queries**:
   - `GET /v1/embed/donations?limit=10` (with `sk_live_…` Bearer) — donation
@@ -392,12 +392,12 @@ Within ~2 minutes:
 
 ## Phase E — Reconciliation (bookkeeper)
 
-### E1. Wait for next NMI settlement batch (T+1)
+### E1. Wait for next processor settlement batch (T+1)
 
-- **When**: NMI settles batches once per business day around midnight
+- **When**: processor settles batches once per business day around midnight
   Pacific. Sandbox transactions appear in the next batch but do **not**
   move real money.
-- **Where**: NMI sandbox merchant portal → Reports → Settlement Batches.
+- **Where**: processor sandbox merchant portal → Reports → Settlement Batches.
 - **Production**: real money lands in the church's banking account ~2
   business days after sale.
 
@@ -429,7 +429,7 @@ Within ~2 minutes:
 | 429 `verify_flow_rate_limited`             | >5 verify calls/hour per church                           | Wait for `Retry-After` window.                                      |
 | Embed renders blank / 403 on `/embed/config` | Origin not allowlisted                                  | Add origin pattern in B4.                                           |
 | Webhook never delivered                    | URL not reachable from VPC OR signing secret rotation race | Check Hub → Webhooks → Deliveries row; retry up to 5x with backoff. |
-| Donation row missing in finance-app        | NMI sandbox didn't capture; check NMI portal              | Re-verify card data; sandbox PANs sometimes need fresh batch.       |
+| Donation row missing in finance-app        | processor sandbox didn't capture; check processor portal              | Re-verify card data; sandbox PANs sometimes need fresh batch.       |
 
 ---
 
@@ -441,7 +441,7 @@ works on every release. Mapping:
 | Phase  | Manual step    | Smoke spec                          | Assertion                              |
 | ------ | -------------- | ----------------------------------- | -------------------------------------- |
 | A1–A2  | SSO sign-up    | `scripts/seed-test-tenant.sh`       | Tenant + admin row exist               |
-| A4–A6  | NMI submit     | `scripts/seed-test-tenant.sh`       | `MerchantAccount.is_approved=true`     |
+| A4–A6  | processor submit     | `scripts/seed-test-tenant.sh`       | `MerchantAccount.is_approved=true`     |
 | A7     | Verify status  | `01-onboard-and-key.spec.ts`        | `GET /v1/merchant/account` returns boarding-complete |
 | B2     | Mint key       | `01-onboard-and-key.spec.ts`        | `POST /v1/embed/keys` returns `sk_*`   |
 | B4     | Origins        | `01-onboard-and-key.spec.ts`        | `PUT /v1/embed/keys/:id/origins` reflects |

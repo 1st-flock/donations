@@ -85,7 +85,7 @@
 # AWS_ACCESS_KEY_ID / SECRET / SESSION_TOKEN. Jobs opt in via
 # `extends: .aws-auth` plus `!reference [.aws-auth, before_script]` to
 # splice the auth steps into a custom before_script. Currently used only
-# by smoke:e2e:full to fetch NMI + Plaid sandbox creds from Secrets
+# by smoke:e2e:full to fetch the payment processor + Plaid sandbox creds from Secrets
 # Manager.
 include:
   - project: 1st-flock/pipelines
@@ -134,9 +134,10 @@ test:node:
       - runner_system_failure
       - stuck_or_timeout_failure
       - api_failure
-  # public.ecr.aws mirror dodges Docker Hub rate limits without needing
-  # a registry secret in the runner config.
-  image: public.ecr.aws/docker/library/node:25-alpine
+  # Pulled through the group Dependency Proxy, which caches Docker Hub images
+  # and authenticates with the runner's own job token. public.ecr.aws was
+  # rate-limiting us (toomanyrequests), failing jobs before any script ran.
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   cache:
     key: "${CI_COMMIT_REF_SLUG}-pnpm"
     paths:
@@ -187,7 +188,7 @@ test:python:
       - runner_system_failure
       - stuck_or_timeout_failure
       - api_failure
-  image: public.ecr.aws/docker/library/python:3.13-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.13-alpine
   script:
     - apk add --no-cache git curl bash
     - curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -244,7 +245,7 @@ test:python:
 #      every 1st-flock/* project via GitLab OIDC). The role's inline
 #      policy must additionally grant `secretsmanager:GetSecretValue`
 #      and `secretsmanager:DescribeSecret` on the two sandbox secrets
-#      `nmi/credentials-dev*` and `plaid/credentials-dev*` — see the
+#      `the payment processor/credentials-dev*` and `plaid/credentials-dev*` — see the
 #      separate infrastructure PR that adds the policy statement.
 #      Without that grant the smoke job's secrets-fetch will 403.
 #   2. Add a CI/CD schedule. Settings → CI/CD → Schedules → New
@@ -254,8 +255,8 @@ test:python:
 #      a hard gate. Until then it's allow_failure so a missing-grant or
 #      transient-runner issue doesn't block publish.
 #
-# The NMI + Plaid sandbox creds are pulled at runtime from AWS Secrets
-# Manager (`nmi/credentials-dev` + `plaid/credentials-dev`, defined in
+# The processor + Plaid sandbox creds are pulled at runtime from AWS Secrets
+# Manager (`the payment processor/credentials-dev` + `plaid/credentials-dev`, defined in
 # infrastructure/src/secrets.tf) via GitLab OIDC → STS AssumeRole →
 # `aws secretsmanager get-secret-value`. They are NOT GitLab CI/CD
 # variables — there's a single source of truth in AWS that main-api,
@@ -322,7 +323,7 @@ smoke:e2e:full:
   # convention main-api uses for its own integration tests so the
   # connection settings transfer 1:1.
   services:
-    - name: public.ecr.aws/docker/library/postgres:17
+    - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/postgres:17
       alias: postgres
       variables:
         POSTGRES_DB: main-api-test
@@ -347,7 +348,7 @@ smoke:e2e:full:
     DB_PASSWORD: testpass
     LOCAL_DEV: "true"
     DEVELOPMENT_ENV: "false"
-    # Pin the NMI partner URL to the sandbox host. The orchestrator
+    # Pin the processor partner URL to the sandbox host. The orchestrator
     # already rewrites secure.nmi.com → sandbox.nmi.com defensively, but
     # setting it correctly up front avoids the rewrite log line.
     NMI_PARTNER_API_URL: "https://sandbox.nmi.com"
@@ -358,8 +359,8 @@ smoke:e2e:full:
     AWS_REGION: us-east-1
     # Secrets Manager IDs for the sandbox creds the orchestrator needs.
     # Defined in infrastructure/src/secrets.tf as
-    # `nmi/credentials-${each.key}` + `plaid/credentials-${each.key}` —
-    # we read the dev tier (sandbox NMI + Plaid sandbox).
+    # `the payment processor/credentials-${each.key}` + `plaid/credentials-${each.key}` —
+    # we read the dev tier (sandbox the payment processor + Plaid sandbox).
     NMI_SECRET_ID: nmi/credentials-dev
     PLAID_SECRET_ID: plaid/credentials-dev
   before_script:
@@ -372,7 +373,7 @@ smoke:e2e:full:
     #    AWS_ROLE_ARN via GitLab OIDC and exports
     #    AWS_ACCESS_KEY_ID / SECRET / SESSION_TOKEN.
     - !reference [.aws-auth, before_script]
-    # 3. Pull the NMI + Plaid sandbox creds from Secrets Manager and
+    # 3. Pull the processor + Plaid sandbox creds from Secrets Manager and
     #    re-shape them into the env-var names the orchestrator expects
     #    (per the JSON keys defined in infrastructure/src/secrets.tf).
     - |
@@ -486,7 +487,7 @@ smoke:e2e:full:
 # CLOUDFLARE_API_TOKEN available; the dry-run still works for them.
 test:r2-publish:dry-run:
   stage: test
-  image: public.ecr.aws/docker/library/node:25-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   needs: []
   cache:
     key: "${CI_COMMIT_REF_SLUG}-pnpm"
@@ -637,7 +638,7 @@ test:r2-publish:dry-run:
 # to either bump the security image or vendor an older gitleaks tag).
 .security_node_base:
   stage: security
-  image: public.ecr.aws/docker/library/node:25-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   variables:
     GITLEAKS_VERSION: "8.30.1"
     OSV_SCANNER_VERSION: "2.4.0"
@@ -723,7 +724,7 @@ security:node:donations-sdk-node:
 
 security:python:donations-sdk:
   stage: security
-  image: public.ecr.aws/docker/library/python:3.13-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.13-alpine
   needs:
     - test:python
   variables:
@@ -769,7 +770,7 @@ security:python:donations-sdk:
 
 .publish_node_base:
   stage: publish
-  image: public.ecr.aws/docker/library/node:25-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   before_script:
     - apk add --no-cache bash git
     # Auto-bump every manifest to the tag's version so the developer
@@ -1070,7 +1071,7 @@ publish:node:donations-sdk-node:
 
 publish:python:donations-sdk:
   stage: publish
-  image: public.ecr.aws/docker/library/python:3.13-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.13-alpine
   needs:
     - security:python:donations-sdk
     - smoke:e2e:structural

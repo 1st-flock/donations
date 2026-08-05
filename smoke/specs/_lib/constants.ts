@@ -2,7 +2,7 @@
  * Hard limits + canonical values for the donations-embed smoke suite.
  *
  * These are NOT operator-tunable beyond what's documented; the values are
- * pinned here so that "the spec under-charged the church's NMI sandbox by
+ * pinned here so that "the spec under-charged the church's processor sandbox by
  * accident" is impossible.
  */
 
@@ -15,7 +15,7 @@ export const AMOUNT_CENTS = Number.parseInt(
 /** Hard upper bound. The harness aborts if AMOUNT_CENTS exceeds this. */
 export const MAX_ALLOWED_AMOUNT_CENTS = 1000;
 
-/** NMI canonical sandbox card. */
+/** processor canonical sandbox card. */
 export const SANDBOX_CARD = {
   number: "4111111111111111",
   expMonth: "10",

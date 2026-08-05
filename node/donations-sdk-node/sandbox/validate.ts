@@ -10,7 +10,7 @@
  *                         test_real_donor_flow.py card flow.
  *   2. getDonation      — must round-trip the same row.
  *   3. refundDonation   — partial refund (1¢) against the real donation,
- *                         which the embed forwards to NMI sandbox; the
+ *                         which the embed forwards to the processor sandbox; the
  *                         response carries a real processor_refund_id.
  *   4. testWebhook      — fires a synthetic donation.completed event;
  *                         the orchestrator's webhook sink captures the
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
 			`gross=${detail.gross_amount_cents} cents`,
 	);
 
-	// 3. refundDonation — issue a real 1¢ refund through NMI sandbox.
+	// 3. refundDonation — issue a real 1¢ refund through processor sandbox.
 	const refund = await client.refundDonation(target.id, {
 		amountCents: 1,
 		reason: "ts-sdk-validate",
