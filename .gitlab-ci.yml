@@ -996,7 +996,7 @@ publish:r2:donations-sdk:
 # (wrangler.toml declares the same binding and NO routes, so there's no drift).
 deploy:worker:donations-sdk-router:
   stage: publish
-  image: public.ecr.aws/docker/library/node:25-alpine
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
   needs:
     - publish:r2:donations-sdk
   variables:
