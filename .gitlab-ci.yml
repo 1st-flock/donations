@@ -104,7 +104,7 @@ default:
   # postgres service on arm64 too). Every job inherits this unless it
   # overrides ``tags:``.
   tags:
-    - flock-k8s
+    - standard
 
 # ===========================================================================
 # Reusable rules
