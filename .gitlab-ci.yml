@@ -323,7 +323,7 @@ smoke:e2e:full:
   # convention main-api uses for its own integration tests so the
   # connection settings transfer 1:1.
   services:
-    - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/postgres:17
+    - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/postgres:18
       alias: postgres
       variables:
         POSTGRES_DB: main-api-test
