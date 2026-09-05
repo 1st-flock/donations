@@ -98,13 +98,27 @@ stages:
   - publish
 
 default:
-  # GitLab SaaS runner. The self-hosted ``docker``-tagged runner was
-  # decommissioned, so jobs tagged ``docker`` sit pending forever. arm64
-  # mirrors main-api's default (and its integration-test job, which runs a
-  # postgres service on arm64 too). Every job inherits this unless it
-  # overrides ``tags:``.
+  # Every job inherits this unless it overrides ``tags:``. ``standard`` is
+  # the runner that takes untagged work; ``dind`` and ``testing`` are opt-in.
   tags:
     - standard
+  # Retry infrastructure faults, and only those -- never a failing test.
+  #
+  # Both jobs in the last pipeline died at ``prepare environment`` with
+  # "pull QPS exceeded" fetching the runner helper image: kubelet rate-limits
+  # image pulls per node, and enough CI pods landing together will trip it.
+  # The job never started, so there is nothing to learn from rerunning it by
+  # hand. Every other repo already carries this block; this one did not,
+  # which is the only reason these surfaced as pipeline failures.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - scheduler_failure
+      - api_failure
+      - data_integrity_failure
+      - unknown_failure
 
 # ===========================================================================
 # Reusable rules
