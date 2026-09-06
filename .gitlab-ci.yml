@@ -97,6 +97,16 @@ stages:
   - security
   - publish
 
+variables:
+  # Retry the runner's own fetch/download steps in place. This is a distinct
+  # lever from `default.retry`: a git clone that dies mid-fetch exits 128 and
+  # GitLab records that as `script_failure`, which the retry allowlist
+  # deliberately excludes so real test failures are never auto-retried. These
+  # apply before any user script runs, so they cannot mask a failing test.
+  GET_SOURCES_ATTEMPTS: 3
+  ARTIFACT_DOWNLOAD_ATTEMPTS: 3
+  RESTORE_CACHE_ATTEMPTS: 3
+
 default:
   # Every job inherits this unless it overrides ``tags:``. ``standard`` is
   # the runner that takes untagged work; ``dind`` and ``testing`` are opt-in.
