@@ -388,11 +388,17 @@ smoke:e2e:full:
     NMI_SECRET_ID: nmi/credentials-dev
     PLAID_SECRET_ID: plaid/credentials-dev
   before_script:
-    # 1. System deps the playwright image is missing. `awscli` + `jq` are
-    #    required by the .aws-auth template's before_script — preinstall
-    #    here so its installer detects them and skips its apk/yum/dnf
-    #    branches (which would error on apt-only Ubuntu).
-    - apt-get update && apt-get install -y --no-install-recommends git curl postgresql-client ca-certificates awscli jq
+    # 1. System deps the playwright image is missing.
+    #
+    #    NOT `awscli`: Ubuntu keeps it in the universe repo, which this image
+    #    does not enable, so the whole step dies on "Package 'awscli' has no
+    #    installation candidate" and takes the job with it -- which is what
+    #    had been happening here. This line predates the .aws-auth template
+    #    growing an apt-get branch; it preinstalled the CLI so that template
+    #    would skip an installer that only knew apk/yum/dnf. That branch now
+    #    exists and takes the v2 bundle straight from AWS, so leaving the CLI
+    #    to it is both correct and the only thing that works on this image.
+    - apt-get update && apt-get install -y --no-install-recommends git curl postgresql-client ca-certificates jq
     # 2. Splice in the shared .aws-auth before_script — assumes
     #    AWS_ROLE_ARN via GitLab OIDC and exports
     #    AWS_ACCESS_KEY_ID / SECRET / SESSION_TOKEN.
