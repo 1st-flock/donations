@@ -443,10 +443,26 @@ smoke:e2e:full:
     #    on first use per main-api's pyproject.toml requires-python pin.
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    # 6. Clone main-api at its default branch via the per-pipeline
-    #    `gitlab-ci-token` user. CI_JOB_TOKEN auto-authorizes pulls from
-    #    any project the runner's group can read.
-    - git clone --depth=1 "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/1st-flock/main-api.git" "${MAIN_API_REPO}"
+    # 6. Clone main-api via the per-pipeline `gitlab-ci-token` user.
+    #    CI_JOB_TOKEN auto-authorizes pulls from any project the runner's
+    #    group can read.
+    #
+    #    API_BRANCH selects which branch of the harness runs, defaulting to
+    #    main-api's default branch so nothing changes unless it is set. The
+    #    same lever ui_integration_tests.yml and dast_scan.yml already give
+    #    their consumers.
+    #
+    #    Worth knowing when reading a failure: a suite that only ever tests
+    #    the default branch can only catch breakage AFTER it ships. Set
+    #    API_BRANCH=develop to exercise a harness change before promoting it.
+    - |
+      if [ -n "${API_BRANCH:-}" ]; then
+        echo "[smoke] cloning main-api at ${API_BRANCH}"
+        git clone --depth=1 --branch "${API_BRANCH}"           "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/1st-flock/main-api.git"           "${MAIN_API_REPO}"
+      else
+        echo "[smoke] cloning main-api at its default branch"
+        git clone --depth=1           "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/1st-flock/main-api.git"           "${MAIN_API_REPO}"
+      fi
     # 7. Install main-api deps + apply schema migrations. uv sync uses
     #    the committed lockfile so the dep set is deterministic.
     - cd "${MAIN_API_REPO}"
