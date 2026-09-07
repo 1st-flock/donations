@@ -372,21 +372,20 @@ smoke:e2e:full:
     DB_PASSWORD: testpass
     LOCAL_DEV: "true"
     DEVELOPMENT_ENV: "false"
-    # Pin the processor partner URL to the sandbox host. The orchestrator
-    # already rewrites secure.nmi.com → sandbox.nmi.com defensively, but
-    # setting it correctly up front avoids the rewrite log line.
-    NMI_PARTNER_API_URL: "https://sandbox.nmi.com"
     # Sandbox Plaid env. Operators may override via CI/CD variables.
     PLAID_ENV: "sandbox"
     # Region the sandbox secrets live in. Override via CI/CD variable if
     # the secrets ever migrate.
     AWS_REGION: us-east-1
-    # Secrets Manager IDs for the sandbox creds the orchestrator needs.
-    # Defined in infrastructure/src/secrets.tf as
-    # `the payment processor/credentials-${each.key}` + `plaid/credentials-${each.key}` —
-    # we read the dev tier (sandbox the payment processor + Plaid sandbox).
-    NMI_SECRET_ID: nmi/credentials-dev
+    # Secrets Manager IDs for the sandbox creds main-api needs, defined in
+    # infrastructure/src/secrets.tf. The dev tier is the sandbox tier.
+    STAX_SECRET_ID: stax/credentials-dev
     PLAID_SECRET_ID: plaid/credentials-dev
+    # The secrets live in the application account; the runner's Pod Identity
+    # is the cluster account, so this job is one of the deliberate
+    # cross-account cases .aws-auth documents. A project-level AWS_ROLE_ARN
+    # would outrank anything set here, which is why the override exists.
+    AWS_ROLE_ARN_OVERRIDE: "arn:aws:iam::571600843334:role/ci-cd/gitlab-ci-ecs-deployer"
   before_script:
     # 1. System deps the playwright image is missing.
     #
@@ -407,17 +406,14 @@ smoke:e2e:full:
     #    re-shape them into the env-var names the orchestrator expects
     #    (per the JSON keys defined in infrastructure/src/secrets.tf).
     - |
-      echo "[smoke] fetching ${NMI_SECRET_ID} from Secrets Manager"
-      nmi_json=$(aws secretsmanager get-secret-value \
+      echo "[smoke] fetching ${STAX_SECRET_ID} from Secrets Manager"
+      stax_json=$(aws secretsmanager get-secret-value \
         --region "${AWS_REGION}" \
-        --secret-id "${NMI_SECRET_ID}" \
+        --secret-id "${STAX_SECRET_ID}" \
         --query SecretString --output text)
-      export NMI_PARTNER_API_KEY=$(echo "$nmi_json" | jq -r '.partner_api_key')
-      export NMI_MERCHANT_SECURITY_KEY=$(echo "$nmi_json" | jq -r '.merchant_security_key')
-      export NMI_MERCHANT_PUBLIC_KEY=$(echo "$nmi_json" | jq -r '.merchant_public_key')
-      export NMI_WEBHOOK_SECRET=$(echo "$nmi_json" | jq -r '.webhook_secret')
-      export NMI_SIGNUP_CLIENT_ID=$(echo "$nmi_json" | jq -r '.signup_client_id')
-      export NMI_SIGNUP_CLIENT_SECRET=$(echo "$nmi_json" | jq -r '.signup_client_secret')
+      export STAX_PARTNER_API_KEY=$(echo "$stax_json" | jq -r '.partner_api_key')
+      export STAX_PLATFORM_API_KEY=$(echo "$stax_json" | jq -r '.platform_api_key')
+      export STAX_PLATFORM_TOKENIZATION_KEY=$(echo "$stax_json" | jq -r '.platform_tokenization_key')
       echo "[smoke] fetching ${PLAID_SECRET_ID} from Secrets Manager"
       plaid_json=$(aws secretsmanager get-secret-value \
         --region "${AWS_REGION}" \
@@ -429,7 +425,7 @@ smoke:e2e:full:
     #    A missing key in the JSON would surface as the literal string
     #    "null" from `jq -r`; treat that as missing too.
     - |
-      required="NMI_PARTNER_API_KEY NMI_MERCHANT_SECURITY_KEY NMI_SIGNUP_CLIENT_ID NMI_SIGNUP_CLIENT_SECRET NMI_WEBHOOK_SECRET NMI_MERCHANT_PUBLIC_KEY PLAID_CLIENT_ID PLAID_SECRET"
+      required="STAX_PARTNER_API_KEY STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET"
       missing=""
       for v in $required; do
         val="${!v:-}"
@@ -439,7 +435,7 @@ smoke:e2e:full:
       done
       if [ -n "$missing" ]; then
         echo "[smoke] FAIL: secrets fetch left these vars unset/null:$missing" >&2
-        echo "[smoke]       Check ${NMI_SECRET_ID} + ${PLAID_SECRET_ID} contents in AWS Secrets Manager." >&2
+        echo "[smoke]       Check ${STAX_SECRET_ID} + ${PLAID_SECRET_ID} contents in AWS Secrets Manager." >&2
         echo "[smoke]       Expected JSON keys per infrastructure/src/secrets.tf." >&2
         exit 2
       fi
