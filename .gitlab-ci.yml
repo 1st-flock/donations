@@ -466,7 +466,15 @@ smoke:e2e:full:
     #     builds it -- the preview server was serving a 404 and every spec
     #     failed on an embed that never upgraded.
     - cd "${CI_PROJECT_DIR}"
-    - corepack enable && pnpm install --frozen-lockfile
+    #     Same install recipe as the node test job. In particular the
+    #     registry token: pnpm ignores a ${VAR}-interpolated _authToken in the
+    #     project .npmrc, so the workspace's GitLab-hosted dependencies cannot
+    #     be fetched unless it is set here. Without it the install dies during
+    #     signature verification, which reads like a registry outage.
+    - npm install -g pnpm@10
+    - pnpm config set store-dir .pnpm-store
+    - pnpm config set "//gitlab.com/api/v4/projects/77609479/packages/npm/:_authToken" "${CI_JOB_TOKEN}"
+    - pnpm install --frozen-lockfile
     - pnpm --filter @1st-flock/donations-embed build
     - test -f node/donations-sdk/dist/index.iife.global.js
     # 11. Hand back to the smoke suite.
