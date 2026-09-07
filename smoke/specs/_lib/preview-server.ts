@@ -32,13 +32,17 @@ const FIXTURE_PATH = join(__dirname, "..", "..", "fixtures", "donor-page.html");
 
 // Default location of the locally-built IIFE bundle. Operator can override
 // with EMBED_BUNDLE_PATH if their dist lives somewhere else.
+// The DIRECTORY is `donations-sdk`; the package inside it is still named
+// `@1st-flock/donations-embed`. The directory was renamed and this path was
+// not, so the preview server served a 404 for /embed.js and every spec
+// failed on an embed that never upgraded.
 const DEFAULT_BUNDLE_PATH = join(
   __dirname,
   "..",
   "..",
   "..",
   "node",
-  "donations-embed",
+  "donations-sdk",
   "dist",
   "index.iife.global.js",
 );

@@ -8,7 +8,7 @@
  *      (proven by the amount-step rendering with suggested-amount pills).
  *   3. Walk amount → frequency → fund → cover-fees → donor → payment.
  *   4. Tokenize the processor canonical sandbox card via the embed's
- *      Collect.js mount.
+ *      hosted card-field mount.
  *   5. Confirm — server posts to /v1/embed/sessions/:id/confirm,
  *      records a Donation row, fires donation.completed via the
  *      delivery worker.
@@ -27,9 +27,9 @@ import {
 import { loadDescriptor } from "./_lib/descriptor";
 import { waitForEvent } from "./_lib/webhook-receiver";
 
-// 60s per spec — the donor flow includes Collect.js tokenization (network
-// to secure.nmi.com), one /v1/embed/sessions/:id/confirm call (network to
-// the orchestrator + sandbox.nmi.com), and the webhook delivery polling.
+// The donor flow includes card tokenization (network to the processor's JS
+// host), one /v1/embed/sessions/:id/confirm call (network to the
+// orchestrator and the processor), and the webhook delivery polling.
 test.setTimeout(180_000);
 
 test.describe("Phase C + D — donor walks the embed and gives $5", () => {
@@ -90,57 +90,61 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
     }
     await root.locator('[data-testid="donor-next"]').click();
 
-    // 3f. Payment — Card tab is the default. Wait for the Collect.js
-    // iframes to render inside the [data-testid="card-mount"] container.
+    // 3f. Payment — Card tab is the default. The processor's JS mounts one
+    // iframe per hosted field into the ids the shared payments library
+    // registers (PAYMENT_MOUNT_IDS in libraries/node/payments).
+    //
+    // TWO iframes, not three: only the number and the CVV are hosted. Expiry
+    // is a plain field on our own form, passed to tokenize() as a value --
+    // the previous processor iframed it as a third field, which is why this
+    // spec used to wait for three and type into a #ccexp that no longer
+    // exists.
     const paymentPanelCard = root.locator('[data-testid="payment-panel-card"]');
     await expect(paymentPanelCard).toBeVisible({ timeout: 15_000 });
 
-    const cardMount = root.locator('[data-testid="card-mount"]');
-    await expect(cardMount).toBeVisible({ timeout: 15_000 });
+    const numberMount = root.locator("#fst-payments-card-number");
+    await expect(numberMount).toBeVisible({ timeout: 15_000 });
 
-    // Collect.js renders three iframes inside the mount. The exact number
-    // can vary by Collect.js version — we wait for at least 3.
+    // The constructor registers the mount points; the iframes are injected
+    // asynchronously by showCardForm(). Wait for both before typing --
+    // keystrokes sent before the iframe exists are silently dropped and
+    // tokenization then fails as though the card were blank.
     await page.waitForFunction(
       () => {
-        const root = document.querySelector("flock-donate");
-        if (!root || !root.shadowRoot) return false;
-        const iframes = root.shadowRoot.querySelectorAll(
-          '[data-testid="card-mount"] iframe',
+        const host = document.querySelector("flock-donate");
+        const scope = host?.shadowRoot ?? document;
+        return (
+          !!scope.querySelector("#fst-payments-card-number iframe") &&
+          !!scope.querySelector("#fst-payments-card-cvv iframe")
         );
-        return iframes.length >= 3;
       },
       { timeout: 30_000 },
     );
 
-    // Drive the Collect.js iframes. Playwright's frameLocator pierces
-    // shadow DOM via the right CSS path.
-    // Inside each iframe, the focused input has the same id as the field
-    // (#ccnumber, #ccexp, #cvv) per Collect.js's documented inline mode.
     const numberFrame = root
-      .locator('[data-testid="card-mount"] iframe')
+      .locator("#fst-payments-card-number iframe")
       .first()
       .contentFrame();
-    await numberFrame.locator("#ccnumber").fill(SANDBOX_CARD.number);
-
-    const expFrame = root
-      .locator('[data-testid="card-mount"] iframe')
-      .nth(1)
-      .contentFrame();
-    await expFrame
-      .locator("#ccexp")
-      .fill(`${SANDBOX_CARD.expMonth}${SANDBOX_CARD.expYear}`);
+    await numberFrame.locator("input").first().fill(SANDBOX_CARD.number);
 
     const cvvFrame = root
-      .locator('[data-testid="card-mount"] iframe')
-      .nth(2)
+      .locator("#fst-payments-card-cvv iframe")
+      .first()
       .contentFrame();
-    await cvvFrame.locator("#cvv").fill(SANDBOX_CARD.cvv);
+    await cvvFrame.locator("input").first().fill(SANDBOX_CARD.cvv);
 
-    // Wait for the embed's "Card ready" status before clicking next.
-    // The status div is rendered conditionally in payment-step's
-    // _renderCardPanel only after Collect.js fires the paymentToken
-    // callback. Per src/steps/payment-step.ts the text is
-    // "Card ready (ending in XXXX)".
+    // Expiry is ours, not the processor's — a normal input in our form.
+    const expiryField = root.locator('[data-testid="card-expiry"]');
+    if (await expiryField.count()) {
+      await expiryField.fill(
+        `${SANDBOX_CARD.expMonth}/${SANDBOX_CARD.expYear}`,
+      );
+    }
+
+    // Wait for the embed's "Card ready" status before clicking next. The
+    // status is rendered only once tokenization has returned a token, so it
+    // is the signal that the hosted fields were actually accepted rather
+    // than merely present.
     const cardTokenStatus = root.locator(
       '[data-testid="card-token-status"]',
     );

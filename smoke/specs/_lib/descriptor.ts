@@ -20,8 +20,8 @@ export interface SandboxDescriptor {
   organization_id: string;
   fund_id: string;
   merchant_account_id: string;
-  nmi_partner_api_url: string;
-  nmi_merchant_public_key: string;
+  processor_api_base_url: string;
+  processor_tokenization_key: string;
   plaid_client_id: string;
   plaid_secret: string;
   plaid_env: string;

@@ -461,7 +461,15 @@ smoke:e2e:full:
     # 9. Apply main-api migrations. Alembic reads the connection URL from
     #    main-api's Settings (which reads DB_* env vars set above).
     - uv run alembic upgrade head
-    # 10. Hand back to the smoke suite.
+    # 10. Build the embed bundle the preview server serves at /embed.js.
+    #     dist/ is gitignored, so in CI it does not exist until something
+    #     builds it -- the preview server was serving a 404 and every spec
+    #     failed on an embed that never upgraded.
+    - cd "${CI_PROJECT_DIR}"
+    - corepack enable && pnpm install --frozen-lockfile
+    - pnpm --filter @1st-flock/donations-embed build
+    - test -f node/donations-sdk/dist/index.iife.global.js
+    # 11. Hand back to the smoke suite.
     - cd "${CI_PROJECT_DIR}/smoke"
     - npm install --no-audit --no-fund
   script:
