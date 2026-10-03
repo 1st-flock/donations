@@ -10,6 +10,9 @@
  *   /sbom/vMAJOR.MINOR.PATCH.json                  → SBOM
  *   /vMAJOR.js  /vMAJOR/donations-embed.js         → "latest GA in v<MAJOR>"
  *                                                    (resolved via latest/v<MAJOR>.txt)
+ *   /vMAJOR.MINOR.PATCH/give  /vMAJOR/give         → the give frame: a page that boots
+ *                                                    that version's bundle as the Give
+ *                                                    panel inside a live-stream player
  *   anything else                                  → 404 {"error":"not found"}
  *
  * Cache policy:
@@ -38,6 +41,18 @@ const CACHE_IMMUTABLE = "public, max-age=31536000, immutable";
 const CACHE_ALIAS = "public, max-age=300, s-maxage=300";
 
 const CONTENT_TYPE_JS = "application/javascript; charset=utf-8";
+const CONTENT_TYPE_HTML = "text/html; charset=utf-8";
+const GIVE_FRAME = "give";
+
+// The give frame is framed by the live-stream player, which is itself framed
+// by churches' own websites -- every ancestor is checked, so it must allow any.
+// Script, frame and connect sources stay open: the card fields are the
+// processor's own frames and scripts, loaded by the bundle.
+const GIVE_FRAME_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": "frame-ancestors *; object-src 'none'; base-uri 'none'",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
 const CONTENT_TYPE_JSON = "application/json; charset=utf-8";
 
 const CORS_HEADERS: Record<string, string> = {
@@ -99,6 +114,8 @@ export default worker;
 type Route =
   | { kind: "versioned-bundle"; version: string; filename: string }
   | { kind: "major-alias"; major: string }
+  | { kind: "give-frame"; version: string }
+  | { kind: "give-frame-alias"; major: string }
   | { kind: "sri"; version: string }
   | { kind: "sbom"; version: string };
 
@@ -134,6 +151,17 @@ function matchRoute(path: string): Route | null {
     return { kind: "major-alias", major };
   }
 
+  // /vMAJOR/give  and  /vMAJOR.MINOR.PATCH/give  (the give frame)
+  if (segments.length === 2 && segments[1] === GIVE_FRAME) {
+    if (MAJOR_RE.test(segments[0])) {
+      return { kind: "give-frame-alias", major: segments[0].match(MAJOR_RE)![1] };
+    }
+    if (SEMVER_RE.test(segments[0])) {
+      return { kind: "give-frame", version: segments[0].slice(1) };
+    }
+    return null;
+  }
+
   // /vMAJOR.MINOR.PATCH/{donations-embed.js | donations-embed.js.map}
   if (segments.length === 2 && SEMVER_RE.test(segments[0])) {
     if (segments[1] !== BUNDLE_FILENAME && segments[1] !== SOURCEMAP_FILENAME) {
@@ -162,6 +190,17 @@ async function handleRoute(route: Route, method: string, env: Env): Promise<Resp
         return jsonError(503, "service unavailable", method);
       }
       return serveBundle(env, version, BUNDLE_FILENAME, method, /*alias=*/ true);
+    }
+
+    case "give-frame":
+      return serveGiveFrame(env, route.version, method, /*alias=*/ false);
+
+    case "give-frame-alias": {
+      const version = await resolveLatest(env, route.major);
+      if (!version) {
+        return jsonError(503, "service unavailable", method);
+      }
+      return serveGiveFrame(env, version, method, /*alias=*/ true);
     }
 
     case "sri":
@@ -213,6 +252,64 @@ async function serveBundle(
       contentLength: obj.size,
     }),
   });
+}
+
+/**
+ * The give frame for one version: a page holding nothing but that version's
+ * bundle, marked `data-flock-give-frame` so it boots as the Give panel (see
+ * node/donations-sdk/src/give-frame.ts). It reads its session from the
+ * address's fragment, which never reaches this Worker. The bundle carries
+ * its SRI hash when the version's manifest has one.
+ */
+async function serveGiveFrame(env: Env, version: string, method: string, alias: boolean): Promise<Response> {
+  const bundle = await env.BUNDLES.head(`${KEY_PREFIX}/v${version}/${BUNDLE_FILENAME}`);
+  if (!bundle) {
+    if (alias) return jsonError(503, "service unavailable", method);
+    return jsonError(404, "not found", method);
+  }
+  const integrity = await bundleIntegrity(env, version);
+  const html = giveFrameHtml(version, integrity);
+  const bytes = new TextEncoder().encode(html);
+  const h = new Headers();
+  h.set("Content-Type", CONTENT_TYPE_HTML);
+  h.set("Cache-Control", alias ? CACHE_ALIAS : CACHE_IMMUTABLE);
+  h.set("Content-Length", String(bytes.byteLength));
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) h.set(k, v);
+  for (const [k, v] of Object.entries(GIVE_FRAME_HEADERS)) h.set(k, v);
+  return new Response(method === "HEAD" ? null : bytes, { status: 200, headers: h });
+}
+
+/** The bundle's `sha384-…` from the version's SRI manifest, or null. */
+async function bundleIntegrity(env: Env, version: string): Promise<string | null> {
+  const obj = await env.BUNDLES.get(`${KEY_PREFIX}/sri/v${version}.json`);
+  if (!obj) return null;
+  try {
+    const manifest = JSON.parse(await obj.text()) as Record<string, unknown>;
+    const value = manifest[BUNDLE_FILENAME];
+    return typeof value === "string" && /^sha(256|384|512)-[A-Za-z0-9+/=]+$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function giveFrameHtml(version: string, integrity: string | null): string {
+  const sri = integrity ? ` integrity="${integrity}" crossorigin="anonymous"` : "";
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="robots" content="noindex, nofollow">',
+    "<title>Give</title>",
+    "<style>html,body{margin:0;min-height:100%}body{font-family:system-ui,-apple-system,sans-serif;background:#fff;color:#0a0a0a}@media (prefers-color-scheme:dark){body{background:#0a0a0a;color:#fafafa}}</style>",
+    "</head>",
+    "<body>",
+    `<script src="/v${version}/${BUNDLE_FILENAME}" data-flock-give-frame${sri}></script>`,
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
 }
 
 async function serveJsonAsset(env: Env, key: string, method: string): Promise<Response> {

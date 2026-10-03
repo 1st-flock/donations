@@ -17,6 +17,24 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.5.0 — unreleased
+
+### Added
+- Browser embed: the give frame, `https://payments.1stflock.com/v1/give` (and
+  `https://sandbox.payments.1stflock.com/v1/give`; pinned:
+  `/vX.Y.Z/give`). It is the donation form as a page of its own, for a giving
+  panel inside a live-stream player: the player frames it, and card details
+  stay in the form's own secure fields inside it. It shows the church's name
+  and colour and nothing else, and links nowhere.
+- Browser embed: `BackendClient` accepts a give session (`giveSession`) in
+  place of a publishable key, for that frame. A give session is made by the
+  platform for one live broadcast; the church a gift goes to comes from it,
+  on the server.
+
+### Changed
+- Nothing for existing integrations: `<flock-donate>` and publishable keys
+  work exactly as before.
+
 ## v1.4.1 — 2026-08-05
 
 ### Fixed

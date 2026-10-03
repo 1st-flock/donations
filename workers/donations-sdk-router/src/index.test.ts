@@ -431,4 +431,69 @@ describe("donations-embed CDN router", () => {
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     });
   });
+
+  describe("the give frame (the Give panel inside a live-stream player)", () => {
+    it("serves a page that boots the exact bundle, with its integrity", async () => {
+      const res = await fetch(new Request("https://sandbox.payments.1stflock.com/v1.0.0/give"), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+      const html = await res.text();
+      expect(html).toContain('<script src="/v1.0.0/donations-embed.js" data-flock-give-frame');
+      expect(html).toContain('integrity="sha384-deadbeef"');
+      expect(html).toContain('crossorigin="anonymous"');
+    });
+
+    it("resolves the major line to the latest version, briefly cached", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v1/give"), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=300");
+      const html = await res.text();
+      expect(html).toContain('<script src="/v1.0.1/donations-embed.js" data-flock-give-frame');
+      // No integrity manifest for 1.0.1: the script still loads, without one.
+      expect(html).not.toContain("integrity=");
+    });
+
+    it("may be framed by any page -- the player sits inside churches' own sites -- and leaks no referrer", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      const csp = res.headers.get("Content-Security-Policy") ?? "";
+      expect(csp).toContain("frame-ancestors *");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("base-uri 'none'");
+      expect(res.headers.get("X-Frame-Options")).toBeNull();
+      expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    });
+
+    it("names nothing of the platform and links nowhere", async () => {
+      const html = await (await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env)).text();
+      expect(html).not.toMatch(/1st\s*flock|1stflock|<a\s/i);
+      expect(html).toContain("<title>Give</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    });
+
+    it("is 404 for a version that was never published", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v9.9.9/give"), env);
+      expect(res.status).toBe(404);
+    });
+
+    it("is 503 when the major line points at nothing", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v3/give"), env);
+      expect(res.status).toBe(503);
+    });
+
+    it("answers HEAD without a body", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give", { method: "HEAD" }), env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("");
+    });
+
+    it.each(["/v1.0.0/give/", "/v1.0.0/give.html", "/v1.0/give", "/give", "/v1.0.0/give/x"])(
+      "does not serve %s",
+      async (path) => {
+        const res = await fetch(new Request(`https://payments.1stflock.com${path}`), env);
+        expect(res.status).toBe(404);
+      },
+    );
+  });
 });
