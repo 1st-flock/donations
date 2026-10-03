@@ -158,6 +158,11 @@ export interface GiveFrameOptions {
 	parent?: { postMessage: (message: unknown, targetOrigin: string) => void };
 	/** How the address loses its fragment; default history.replaceState. */
 	replaceUrl?: (url: string) => void;
+	/**
+	 * The page's Content-Security-Policy nonce (from the page's own
+	 * `<script nonce>`), for the <style> elements the form adds at runtime.
+	 */
+	nonce?: string;
 	fetch?: typeof globalThis.fetch;
 }
 
@@ -212,7 +217,15 @@ export async function mountGiveFrame(
 	}
 	const { session, apiBaseUrl, parentOrigin, theme } = read.params;
 	paint(container, resolveDarkMode(theme));
-	ensureStylesheetInjected();
+	if (opts.nonce) {
+		// The scroll lock behind the form's dropdowns (react-remove-scroll, via
+		// react-style-singleton's get-nonce) writes a <style> whose text it
+		// builds at runtime, so it cannot be allowed by hash: it reads the nonce
+		// from this global, bundlers' convention for exactly this.
+		(globalThis as { __webpack_nonce__?: string }).__webpack_nonce__ =
+			opts.nonce;
+	}
+	ensureStylesheetInjected(opts.nonce);
 	say(container, "Getting things ready…");
 
 	const backendOptions: ConstructorParameters<typeof BackendClient>[0] = {
@@ -290,8 +303,11 @@ export function bootGiveFrameIfAsked(): void {
 	const script = document.currentScript;
 	if (!(script instanceof HTMLScriptElement)) return;
 	if (!script.hasAttribute("data-flock-give-frame")) return;
+	// Read now: currentScript is null once this script has finished running.
+	// (`.nonce`, not the attribute: browsers hide the attribute's value.)
+	const nonce = script.nonce || undefined;
 	const start = (): void => {
-		void mountGiveFrame();
+		void mountGiveFrame(nonce ? { nonce } : {});
 	};
 	if (document.readyState === "loading") {
 		document.addEventListener("DOMContentLoaded", start, { once: true });

@@ -377,3 +377,94 @@ describe("the frame", () => {
 		h.mount = null;
 	});
 });
+
+describe("under the give frame's Content-Security-Policy", () => {
+	beforeEach(() => {
+		document.head.querySelector("#flock-donate-bundled-css")?.remove();
+		Reflect.deleteProperty(globalThis, "__webpack_nonce__");
+		vi.resetModules();
+	});
+
+	async function freshStart(nonce?: string): Promise<GiveFrameMount | null> {
+		const { mountGiveFrame: mount } = await import("./give-frame.js");
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		return mount({
+			container,
+			location: {
+				hash: hash(GOOD),
+				protocol: FRAME.protocol,
+				hostname: FRAME.hostname,
+				pathname: "/v1/give",
+			},
+			parent: { postMessage: () => {} },
+			replaceUrl: () => {},
+			fetch: (async () =>
+				json(200, CONFIG)) as unknown as typeof globalThis.fetch,
+			...(nonce ? { nonce } : {}),
+		});
+	}
+
+	it("gives its stylesheet the page's nonce, so no 'unsafe-inline' is needed", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		const style = document.head.querySelector("#flock-donate-bundled-css");
+		expect(style?.getAttribute("nonce")).toBe("bm9uY2Utb2YtdGhpcy1wYWdl");
+		m?.unmount();
+	});
+
+	it("hands the nonce to the scroll lock behind the form's dropdowns", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		expect(
+			(globalThis as { __webpack_nonce__?: string }).__webpack_nonce__,
+		).toBe("bm9uY2Utb2YtdGhpcy1wYWdl");
+		m?.unmount();
+	});
+
+	it("adds no nonce anywhere when the page has none", async () => {
+		const m = await freshStart();
+		await settle();
+		expect(
+			document.head
+				.querySelector("#flock-donate-bundled-css")
+				?.hasAttribute("nonce"),
+		).toBe(false);
+		expect(
+			(globalThis as { __webpack_nonce__?: string }).__webpack_nonce__,
+		).toBeUndefined();
+		m?.unmount();
+	});
+
+	it("reads the nonce from its own script tag when it boots", async () => {
+		const { bootGiveFrameIfAsked } = await import("./give-frame.js");
+		const script = document.createElement("script");
+		script.setAttribute("data-flock-give-frame", "");
+		script.nonce = "Ym9vdC1ub25jZS1mb3ItdGhlLWZyYW1l";
+		Object.defineProperty(document, "currentScript", {
+			configurable: true,
+			get: () => script,
+		});
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async () => json(200, CONFIG));
+		// In this test window.parent is the window itself: swallow the frame's signals to it.
+		const postSpy = vi
+			.spyOn(window, "postMessage")
+			.mockImplementation(() => {});
+		try {
+			window.history.replaceState(null, "", `/v1/give${hash(GOOD)}`);
+			bootGiveFrameIfAsked();
+			await settle();
+			expect(
+				document.head
+					.querySelector("#flock-donate-bundled-css")
+					?.getAttribute("nonce"),
+			).toBe("Ym9vdC1ub25jZS1mb3ItdGhlLWZyYW1l");
+		} finally {
+			fetchSpy.mockRestore();
+			postSpy.mockRestore();
+			Reflect.deleteProperty(document, "currentScript");
+		}
+	});
+});

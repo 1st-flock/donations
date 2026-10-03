@@ -26,6 +26,14 @@ The three artifacts version independently, but their initial GA releases ship to
   panel inside a live-stream player: the player frames it, and card details
   stay in the form's own secure fields inside it. It shows the church's name
   and colour and nothing else, and links nowhere.
+- The give frame is served with a strict Content-Security-Policy: nothing
+  loads by default; its one script of ours runs by a per-response nonce and
+  its integrity hash; only the payment and bank-linking providers' own
+  addresses are allowed besides; no inline script, no eval; it may be framed
+  only from https pages. The page is never cached.
+- The SRI manifest (`/sri/vX.Y.Z.json`) gains `inline_style_hashes`, the
+  hashes the give frame's policy allows for the constant inline styles in the
+  bundle. A version without a valid manifest has no give frame.
 - Browser embed: `BackendClient` accepts a give session (`giveSession`) in
   place of a publishable key, for that frame. A give session is made by the
   platform for one live broadcast; the church a gift goes to comes from it,
