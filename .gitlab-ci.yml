@@ -288,7 +288,10 @@ test:python:
 
 smoke:e2e:structural:
   stage: test
-  image: mcr.microsoft.com/playwright:v1.49.0-noble
+  # The image carries the browsers for exactly one Playwright release: keep
+  # its tag equal to the exact @playwright/test version in smoke/package.json
+  # (a range there installs a newer release whose browsers the image lacks).
+  image: mcr.microsoft.com/playwright:v1.63.0-noble
   needs: []
   cache:
     key: "${CI_COMMIT_REF_SLUG}-smoke"
@@ -336,7 +339,7 @@ smoke:e2e:full:
   # is spliced into ours via !reference below — putting the AWS auth
   # steps in the right position relative to apt-deps + secrets-fetch.
   extends: .aws-auth
-  image: mcr.microsoft.com/playwright:v1.49.0-noble
+  image: mcr.microsoft.com/playwright:v1.63.0-noble  # = smoke/package.json @playwright/test
   needs: []
   cache:
     key: "${CI_COMMIT_REF_SLUG}-smoke"
