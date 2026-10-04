@@ -10,17 +10,32 @@
  *   /sbom/vMAJOR.MINOR.PATCH.json                  → SBOM
  *   /vMAJOR.js  /vMAJOR/donations-embed.js         → "latest GA in v<MAJOR>"
  *                                                    (resolved via latest/v<MAJOR>.txt)
+ *   /vMAJOR.MINOR.PATCH/give  /vMAJOR/give         → the give frame: a page that boots
+ *                                                    that version's bundle as the Give
+ *                                                    panel inside a live-stream player
+ *                                                    (payments + sandbox.payments hosts only;
+ *                                                    policy: give-frame-policy.ts)
  *   anything else                                  → 404 {"error":"not found"}
  *
  * Cache policy:
  *   versioned paths → public, max-age=31536000, immutable  (1 year)
  *   major aliases   → public, max-age=300, s-maxage=300    (5 min, so promotes propagate)
+ *   the give frame  → no-store (its policy carries a per-response nonce)
  *
  * CORS: open. The bundle is intended to load from any host page.
  *
  * Error bodies never name the upstream storage / proxy / hosting vendor —
  * that surface area is reserved for internal logs only.
  */
+
+import {
+  GIVE_FRAME_PAGE_STYLE,
+  type GiveFrameEnvironment,
+  giveFrameEnvironment,
+  giveFramePolicy,
+  manifestStyleHashes,
+  newNonce,
+} from "./give-frame-policy";
 
 export interface Env {
   BUNDLES: R2Bucket;
@@ -38,6 +53,18 @@ const CACHE_IMMUTABLE = "public, max-age=31536000, immutable";
 const CACHE_ALIAS = "public, max-age=300, s-maxage=300";
 
 const CONTENT_TYPE_JS = "application/javascript; charset=utf-8";
+const CONTENT_TYPE_HTML = "text/html; charset=utf-8";
+const GIVE_FRAME = "give";
+
+// The give frame takes card details. Its Content-Security-Policy is built per
+// response (a fresh nonce) and per host (live / sandbox) in give-frame-policy.ts,
+// which also holds the inventory of every script and frame it allows.
+const GIVE_FRAME_HEADERS: Record<string, string> = {
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  // A nonce is per response: neither the browser nor a cache may reuse the page.
+  "Cache-Control": "no-store",
+};
 const CONTENT_TYPE_JSON = "application/json; charset=utf-8";
 
 const CORS_HEADERS: Record<string, string> = {
@@ -86,7 +113,7 @@ const worker: ExportedHandler<Env> = {
       return jsonError(404, "not found", method);
     }
 
-    return handleRoute(route, method, env);
+    return handleRoute(route, method, env, url.hostname);
   },
 };
 
@@ -99,6 +126,8 @@ export default worker;
 type Route =
   | { kind: "versioned-bundle"; version: string; filename: string }
   | { kind: "major-alias"; major: string }
+  | { kind: "give-frame"; version: string }
+  | { kind: "give-frame-alias"; major: string }
   | { kind: "sri"; version: string }
   | { kind: "sbom"; version: string };
 
@@ -134,6 +163,17 @@ function matchRoute(path: string): Route | null {
     return { kind: "major-alias", major };
   }
 
+  // /vMAJOR/give  and  /vMAJOR.MINOR.PATCH/give  (the give frame)
+  if (segments.length === 2 && segments[1] === GIVE_FRAME) {
+    if (MAJOR_RE.test(segments[0])) {
+      return { kind: "give-frame-alias", major: segments[0].match(MAJOR_RE)![1] };
+    }
+    if (SEMVER_RE.test(segments[0])) {
+      return { kind: "give-frame", version: segments[0].slice(1) };
+    }
+    return null;
+  }
+
   // /vMAJOR.MINOR.PATCH/{donations-embed.js | donations-embed.js.map}
   if (segments.length === 2 && SEMVER_RE.test(segments[0])) {
     if (segments[1] !== BUNDLE_FILENAME && segments[1] !== SOURCEMAP_FILENAME) {
@@ -151,7 +191,7 @@ function matchRoute(path: string): Route | null {
 // Handlers
 // =============================================================================
 
-async function handleRoute(route: Route, method: string, env: Env): Promise<Response> {
+async function handleRoute(route: Route, method: string, env: Env, hostname: string): Promise<Response> {
   switch (route.kind) {
     case "versioned-bundle":
       return serveBundle(env, route.version, route.filename, method, /*alias=*/ false);
@@ -162,6 +202,22 @@ async function handleRoute(route: Route, method: string, env: Env): Promise<Resp
         return jsonError(503, "service unavailable", method);
       }
       return serveBundle(env, version, BUNDLE_FILENAME, method, /*alias=*/ true);
+    }
+
+    case "give-frame":
+    case "give-frame-alias": {
+      // Only the payments hosts (and this computer) serve the give frame: each
+      // has its own policy. The legacy embed host has none, so it has no frame.
+      const giveEnv = giveFrameEnvironment(hostname);
+      if (giveEnv === null) return jsonError(404, "not found", method);
+      if (route.kind === "give-frame") {
+        return serveGiveFrame(env, giveEnv, route.version, method, /*alias=*/ false);
+      }
+      const version = await resolveLatest(env, route.major);
+      if (!version) {
+        return jsonError(503, "service unavailable", method);
+      }
+      return serveGiveFrame(env, giveEnv, version, method, /*alias=*/ true);
     }
 
     case "sri":
@@ -213,6 +269,83 @@ async function serveBundle(
       contentLength: obj.size,
     }),
   });
+}
+
+/**
+ * The give frame for one version: a page holding nothing but that version's
+ * bundle, marked `data-flock-give-frame` so it boots as the Give panel (see
+ * node/donations-sdk/src/give-frame.ts). It reads its session from the
+ * address's fragment, which never reaches this Worker.
+ *
+ * Served only for a version whose SRI manifest is present and well-formed: the
+ * bundle runs with its integrity hash, and the manifest's inline-style hashes
+ * go into the policy. Without them the frame could not render under its
+ * policy, so it is not served (404; 503 for the major alias, as for a missing
+ * bundle).
+ */
+async function serveGiveFrame(
+  env: Env,
+  giveEnv: GiveFrameEnvironment,
+  version: string,
+  method: string,
+  alias: boolean,
+): Promise<Response> {
+  const bundle = await env.BUNDLES.head(`${KEY_PREFIX}/v${version}/${BUNDLE_FILENAME}`);
+  const manifest = bundle ? await readManifest(env, version) : null;
+  const integrity = manifest ? bundleIntegrity(manifest) : null;
+  if (!bundle || !manifest || !integrity) {
+    if (alias) return jsonError(503, "service unavailable", method);
+    return jsonError(404, "not found", method);
+  }
+  const nonce = newNonce();
+  const html = giveFrameHtml(version, integrity, nonce);
+  const bytes = new TextEncoder().encode(html);
+  const h = new Headers();
+  h.set("Content-Type", CONTENT_TYPE_HTML);
+  h.set("Content-Length", String(bytes.byteLength));
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) h.set(k, v);
+  for (const [k, v] of Object.entries(GIVE_FRAME_HEADERS)) h.set(k, v);
+  h.set("Content-Security-Policy", giveFramePolicy(giveEnv, nonce, manifestStyleHashes(manifest)));
+  return new Response(method === "HEAD" ? null : bytes, { status: 200, headers: h });
+}
+
+/** The version's SRI manifest (node/donations-sdk/scripts/compute-sri.mjs), or null. */
+async function readManifest(env: Env, version: string): Promise<Record<string, unknown> | null> {
+  const obj = await env.BUNDLES.get(`${KEY_PREFIX}/sri/v${version}.json`);
+  if (!obj) return null;
+  try {
+    const manifest = JSON.parse(await obj.text()) as unknown;
+    return manifest !== null && typeof manifest === "object" && !Array.isArray(manifest)
+      ? (manifest as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The bundle's `sha384-…` (the manifest's `integrity`, as compute-sri.mjs writes it), or null. */
+function bundleIntegrity(manifest: Record<string, unknown>): string | null {
+  const value = manifest.integrity;
+  return typeof value === "string" && /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : null;
+}
+
+function giveFrameHtml(version: string, integrity: string, nonce: string): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="robots" content="noindex, nofollow">',
+    "<title>Give</title>",
+    `<style nonce="${nonce}">${GIVE_FRAME_PAGE_STYLE}</style>`,
+    "</head>",
+    "<body>",
+    `<script src="/v${version}/${BUNDLE_FILENAME}" nonce="${nonce}" integrity="${integrity}" crossorigin="anonymous" data-flock-give-frame></script>`,
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
 }
 
 async function serveJsonAsset(env: Env, key: string, method: string): Promise<Response> {

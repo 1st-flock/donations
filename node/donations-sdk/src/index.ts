@@ -13,9 +13,23 @@
 
 // Side-effect import — registers <flock-donate> at load time.
 import "./flock-donate.js";
+import { bootGiveFrameIfAsked } from "./give-frame.js";
+
+// The give frame inside a live-stream player boots itself when its own page
+// loaded this bundle (`<script … data-flock-give-frame>`); a no-op anywhere else.
+bootGiveFrameIfAsked();
 
 // Public re-exports for TypeScript consumers (bundler users).
 export { FlockDonate } from "./flock-donate.js";
+export {
+	GIVE_MESSAGES,
+	mountGiveFrame,
+	readGiveFrameParams,
+	type GiveFrameMount,
+	type GiveFrameOptions,
+	type GiveFrameParams,
+	type GiveFrameParamsResult,
+} from "./give-frame.js";
 export type { ThemeMode } from "./react-mount.js";
 export {
 	BackendClient,

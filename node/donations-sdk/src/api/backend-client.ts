@@ -307,7 +307,17 @@ function defaultRetryableFor(status: number): boolean {
 // ---------------------------------------------------------------------------
 
 export interface BackendClientOptions {
-	publishableKey: string;
+	/**
+	 * The church's publishable key (`pk_live_…` / `pk_test_…`), for the embed
+	 * on a church's own website. Exactly one of this and `giveSession`.
+	 */
+	publishableKey?: string;
+	/**
+	 * A give session (`lgs1.…`) the live-stream player's server made for one
+	 * broadcast, for the give frame inside the player. Sent as
+	 * `X-Flock-Give-Session`; the church comes from it, server-side.
+	 */
+	giveSession?: string;
 	/** Override the default `https://api.1stflock.com` base URL (e.g. for sandbox). */
 	baseUrl?: string;
 	/** Override fetch — useful for tests; defaults to global `fetch`. */
@@ -315,12 +325,21 @@ export interface BackendClientOptions {
 }
 
 export class BackendClient {
-	private readonly publishableKey: string;
+	private readonly auth: { header: string; value: string };
 	private readonly baseUrl: string;
 	private readonly _fetch: typeof globalThis.fetch;
 
 	constructor(opts: BackendClientOptions) {
-		this.publishableKey = opts.publishableKey;
+		const hasKey = typeof opts.publishableKey === "string";
+		const hasSession = typeof opts.giveSession === "string";
+		if (hasKey === hasSession) {
+			throw new Error(
+				"BackendClient needs a publishable key or a give session, not both and not neither.",
+			);
+		}
+		this.auth = hasSession
+			? { header: "X-Flock-Give-Session", value: opts.giveSession as string }
+			: { header: "X-Flock-Pk", value: opts.publishableKey as string };
 		// Normalize baseUrl by stripping a trailing slash so callers can pass
 		// either form without producing `//v1/...` URLs.
 		this.baseUrl = (opts.baseUrl ?? DEFAULT_API_BASE_URL).replace(/\/$/, "");
@@ -379,12 +398,17 @@ export class BackendClient {
 		// SDK-server cohort with sk_… secret keys; require_pk on the
 		// API side rejects pk_… via Bearer with a 401). See
 		// `app/services/finance/embed/auth.py::require_pk`.
+		// A give session (the give frame inside the live-stream player) goes
+		// in X-Flock-Give-Session instead, and never with cookies.
 		const headers: Record<string, string> = {
-			"X-Flock-Pk": this.publishableKey,
+			[this.auth.header]: this.auth.value,
 			"Content-Type": "application/json",
 			"X-1stFlock-Embed-Version": EMBED_VERSION,
 		};
 		const init: RequestInit = { method, headers };
+		if (this.auth.header === "X-Flock-Give-Session") {
+			init.credentials = "omit";
+		}
 		if (body !== undefined && method !== "GET") {
 			init.body = JSON.stringify(body);
 		}

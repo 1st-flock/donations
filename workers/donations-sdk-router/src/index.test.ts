@@ -128,7 +128,16 @@ async function sha256Hex(buf: ArrayBuffer): Promise<string> {
 const BUNDLE_V1_0_0 = "/* donations-embed v1.0.0 stub */ console.log('1.0.0');";
 const BUNDLE_V1_0_1 = "/* donations-embed v1.0.1 stub */ console.log('1.0.1');";
 const SOURCEMAP_V1_0_0 = JSON.stringify({ version: 3, sources: ["src/index.ts"], mappings: "" });
-const SRI_MANIFEST_V1_0_0 = JSON.stringify({ "donations-embed.js": "sha384-deadbeef" });
+// The shape node/donations-sdk/scripts/compute-sri.mjs writes and CI uploads.
+const INTEGRITY_V1_0_0 = "sha384-VLes2LbeY9Z7uTYTOMa8L5hotCPJVvAeBdO7uNigob2Z0BTMgfvXTORyTSjzhD2S";
+const STYLE_HASH = "sha256-J7q7by/7rywpTissKlHvK7i1TLg2DARQjPrZ4JzthOM=";
+const SRI_MANIFEST_V1_0_0 = JSON.stringify({
+  version: "1.0.0",
+  bundle: "donations-embed.iife.js",
+  integrity: INTEGRITY_V1_0_0,
+  algorithm: "sha384",
+  inline_style_hashes: [STYLE_HASH],
+});
 const SBOM_V1_0_0 = JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.5", components: [] });
 
 async function seedBucket(bucket: FakeR2Bucket): Promise<void> {
@@ -430,5 +439,128 @@ describe("donations-embed CDN router", () => {
       const res = await fetch(new Request("https://embed.1stflock.com/v1.0.0/donations-embed.js"), env);
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     });
+  });
+
+  describe("the give frame (the Give panel inside a live-stream player)", () => {
+    const policyOf = (res: Response): Map<string, string[]> => {
+      const out = new Map<string, string[]>();
+      for (const part of (res.headers.get("Content-Security-Policy") ?? "").split(";")) {
+        const [name, ...values] = part.trim().split(/\s+/);
+        if (name) out.set(name, values);
+      }
+      return out;
+    };
+
+    it("serves a page that boots the exact bundle, by nonce and with its integrity", async () => {
+      const res = await fetch(new Request("https://sandbox.payments.1stflock.com/v1.0.0/give"), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      const html = await res.text();
+      const nonce = /<script src="\/v1\.0\.0\/donations-embed\.js" nonce="([^"]+)" integrity="([^"]+)" crossorigin="anonymous" data-flock-give-frame><\/script>/.exec(html);
+      expect(nonce).not.toBeNull();
+      expect(nonce![2]).toBe(INTEGRITY_V1_0_0);
+      expect(html).toContain(`<style nonce="${nonce![1]}">`);
+      const policy = policyOf(res);
+      expect(policy.get("script-src")).toContain(`'nonce-${nonce![1]}'`);
+      expect(policy.get("style-src-elem")).toContain(`'nonce-${nonce![1]}'`);
+      expect(policy.get("style-src-elem")).toContain(`'${STYLE_HASH}'`);
+    });
+
+    it("never reuses a nonce, and nothing may cache the page", async () => {
+      const a = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      const b = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      expect(policyOf(a).get("script-src")![0]).not.toBe(policyOf(b).get("script-src")![0]);
+      expect(a.headers.get("Cache-Control")).toBe("no-store");
+    });
+
+    it("live and sandbox hosts get their own processor frames, API and bank-link hosts", async () => {
+      const live = policyOf(await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env));
+      const sandbox = policyOf(await fetch(new Request("https://sandbox.payments.1stflock.com/v1.0.0/give"), env));
+      expect(live.get("frame-src")).toContain("https://api.blockchyp.com");
+      expect(live.get("frame-src")).not.toContain("https://test.blockchyp.com");
+      expect(sandbox.get("frame-src")).toContain("https://test.blockchyp.com");
+      expect(sandbox.get("frame-src")).not.toContain("https://api.blockchyp.com");
+      expect(live.get("connect-src")).toContain("https://api.1stflock.com");
+      expect(live.get("connect-src")).not.toContain("https://api.dev.1stflock.com");
+      expect(sandbox.get("connect-src")).toContain("https://api.dev.1stflock.com");
+      expect(live.get("connect-src")).toContain("https://production.plaid.com");
+      expect(sandbox.get("connect-src")).toContain("https://sandbox.plaid.com");
+      // A live page is never framed by a page on this computer.
+      expect(live.get("frame-ancestors")).toEqual(["https:"]);
+    });
+
+    it("is not served on the legacy embed host, which has no policy for it", async () => {
+      const res = await fetch(new Request("https://embed.1stflock.com/v1.0.0/give"), env);
+      expect(res.status).toBe(404);
+    });
+
+    it("resolves the major line to the latest version, which must have its manifest", async () => {
+      // v1 -> 1.0.1, published without an SRI manifest: no integrity, no style
+      // hashes, so no give frame -- the release has to be fixed, not served bare.
+      const res = await fetch(new Request("https://payments.1stflock.com/v1/give"), env);
+      expect(res.status).toBe(503);
+      await bucket.put("donations-embed/sri/v1.0.1.json", JSON.stringify({ integrity: INTEGRITY_V1_0_0 }));
+      const ok = await fetch(new Request("https://payments.1stflock.com/v1/give"), env);
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toContain('<script src="/v1.0.1/donations-embed.js"');
+    });
+
+    it.each([
+      ["no integrity", { inline_style_hashes: [STYLE_HASH] }],
+      ["an integrity that is not one", { integrity: "sha384-<script>" }],
+      ["the old key the manifest never had", { "donations-embed.js": INTEGRITY_V1_0_0 }],
+      ["not JSON", "{"],
+      ["an array", "[]"],
+    ])("is not served when the manifest has %s", async (_label, manifest) => {
+      await bucket.put("donations-embed/sri/v1.0.0.json", typeof manifest === "string" ? manifest : JSON.stringify(manifest));
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      expect(res.status).toBe(404);
+    });
+
+    it("drops a malformed style hash from the manifest instead of writing it into the policy", async () => {
+      await bucket.put(
+        "donations-embed/sri/v1.0.0.json",
+        JSON.stringify({ integrity: INTEGRITY_V1_0_0, inline_style_hashes: ["'unsafe-inline'", "sha256-x; script-src *", STYLE_HASH] }),
+      );
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      expect(res.headers.get("Content-Security-Policy") ?? "").not.toContain("script-src *");
+      expect(policyOf(res).get("style-src")).toEqual([expect.stringMatching(/^'nonce-/), `'${STYLE_HASH}'`]);
+      expect(policyOf(res).get("style-src-elem")).toEqual([expect.stringMatching(/^'nonce-/), `'${STYLE_HASH}'`]);
+    });
+
+    it("leaks no referrer and names nothing of the platform", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give"), env);
+      expect(res.headers.get("X-Frame-Options")).toBeNull();
+      expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      const html = await res.text();
+      expect(html).not.toMatch(/1st\s*flock|1stflock|<a\s/i);
+      expect(html).toContain("<title>Give</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    });
+
+    it("is 404 for a version that was never published", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v9.9.9/give"), env);
+      expect(res.status).toBe(404);
+    });
+
+    it("is 503 when the major line points at nothing", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v3/give"), env);
+      expect(res.status).toBe(503);
+    });
+
+    it("answers HEAD without a body", async () => {
+      const res = await fetch(new Request("https://payments.1stflock.com/v1.0.0/give", { method: "HEAD" }), env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("");
+    });
+
+    it.each(["/v1.0.0/give/", "/v1.0.0/give.html", "/v1.0/give", "/give", "/v1.0.0/give/x"])(
+      "does not serve %s",
+      async (path) => {
+        const res = await fetch(new Request(`https://payments.1stflock.com${path}`), env);
+        expect(res.status).toBe(404);
+      },
+    );
   });
 });

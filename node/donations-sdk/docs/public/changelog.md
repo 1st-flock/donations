@@ -17,6 +17,49 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.5.0 — unreleased
+
+### Added
+- Browser embed: the give frame, `https://payments.1stflock.com/v1/give` (and
+  `https://sandbox.payments.1stflock.com/v1/give`; pinned:
+  `/vX.Y.Z/give`). It is the donation form as a page of its own, for a giving
+  panel inside a live-stream player: the player frames it, and card details
+  stay in the form's own secure fields inside it. It shows the church's name
+  and colour and nothing else, and links nowhere but to the two Google pages
+  reCAPTCHA's notice must name (the frame shows that notice in place of
+  reCAPTCHA's floating badge, which covered the Pay button in a narrow
+  panel).
+- The give frame is served with a strict Content-Security-Policy: nothing
+  loads by default; its one script of ours runs by a per-response nonce and
+  its integrity hash; only the payment and bank-linking providers' own
+  addresses are allowed besides; no inline script, no eval; it may be framed
+  only from https pages. The page is never cached.
+- The SRI manifest (`/sri/vX.Y.Z.json`) gains `inline_style_hashes`, the
+  hashes the give frame's policy allows for the constant inline styles in the
+  bundle. A version without a valid manifest has no give frame.
+- Browser embed: `BackendClient` accepts a give session (`giveSession`) in
+  place of a publishable key, for that frame. A give session is made by the
+  platform for one live broadcast; the church a gift goes to comes from it,
+  on the server.
+
+### Changed
+- Nothing for existing integrations: `<flock-donate>` and publishable keys
+  work exactly as before.
+
+### Fixed
+- Browser embed: the bundle's stylesheet is built from the form's packages as
+  installed, in any checkout and in CI. Builds since the form moved into those
+  packages could ship a stylesheet without the form's classes, and an
+  unstyled form; the build now fails if the stylesheet is missing them.
+- Browser embed: on "Review & Pay", a payment error is shown right after the
+  Pay button (or the bank form's button), announced to screen readers and
+  brought into view, instead of at the top of the step where it could be out
+  of sight.
+- Browser embed: in the dark theme, the card-number and security-code fields
+  no longer show as white boxes; they match the form's other inputs.
+- Give frame: bank linking opens over the whole frame with no policy
+  violations.
+
 ## v1.4.1 — 2026-08-05
 
 ### Fixed

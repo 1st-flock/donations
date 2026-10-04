@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@1st-flock/donations@2.3.3':
+    hash: 8655d006c176ed6f63a47e6829f37f82e801d89e18f770c08071d1c0c8b283e1
+    path: patches/@1st-flock__donations@2.3.3.patch
+
 importers:
 
   .:
@@ -16,7 +21,7 @@ importers:
     dependencies:
       '@1st-flock/donations':
         specifier: ^2.3.3
-        version: 2.3.3(946ca149f3b51d2d21606f959ad683f1)
+        version: 2.3.3(patch_hash=8655d006c176ed6f63a47e6829f37f82e801d89e18f770c08071d1c0c8b283e1)(946ca149f3b51d2d21606f959ad683f1)
       '@1st-flock/payments':
         specifier: ^2.3.2
         version: 2.3.2(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -2924,7 +2929,7 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@2.3.3(946ca149f3b51d2d21606f959ad683f1)':
+  '@1st-flock/donations@2.3.3(patch_hash=8655d006c176ed6f63a47e6829f37f82e801d89e18f770c08071d1c0c8b283e1)(946ca149f3b51d2d21606f959ad683f1)':
     dependencies:
       '@1st-flock/payments': 2.3.2(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)

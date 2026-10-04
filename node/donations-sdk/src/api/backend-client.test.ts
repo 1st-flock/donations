@@ -444,3 +444,63 @@ describe("ApiError", () => {
 		expect(e.retryable).toBe(true);
 	});
 });
+
+describe("BackendClient — a give session from inside the live-stream player", () => {
+	let fetchSpy: FetchSpy;
+
+	beforeEach(() => {
+		fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(makeResponse(200, { status: "ok" }));
+	});
+
+	afterEach(() => {
+		fetchSpy.mockRestore();
+	});
+
+	it("sends the session, never a publishable key, and never credentials", async () => {
+		const client = new BackendClient({
+			giveSession: "lgs1.payload.signature",
+			baseUrl: "https://api.dev.1stflock.com",
+		});
+		await client.getConfig();
+		const [url, init] = fetchSpy.mock.calls[0] ?? [];
+		expect(String(url)).toBe("https://api.dev.1stflock.com/v1/embed/config");
+		const headers = (init as RequestInit).headers as Record<string, string>;
+		expect(headers["X-Flock-Give-Session"]).toBe("lgs1.payload.signature");
+		expect("X-Flock-Pk" in headers).toBe(false);
+		expect((init as RequestInit).credentials).toBe("omit");
+	});
+
+	it("keeps sending the publishable key, and only it, for a key", async () => {
+		const client = new BackendClient({ publishableKey: "pk_test_abc" });
+		await client.getConfig();
+		const [, init] = fetchSpy.mock.calls[0] ?? [];
+		const headers = (init as RequestInit).headers as Record<string, string>;
+		expect(headers["X-Flock-Pk"]).toBe("pk_test_abc");
+		expect("X-Flock-Give-Session" in headers).toBe(false);
+	});
+
+	it("refuses to be built with both, or with neither", () => {
+		expect(
+			() =>
+				new BackendClient({
+					publishableKey: "pk_test_abc",
+					giveSession: "lgs1.a.b",
+				}),
+		).toThrow();
+		expect(() => new BackendClient({} as never)).toThrow();
+	});
+
+	it("tells a donor an ended session has ended, in plain words", async () => {
+		fetchSpy.mockResolvedValueOnce(
+			makeResponse(410, { detail: "session expired" }),
+		);
+		const client = new BackendClient({ giveSession: "lgs1.a.b" });
+		await expect(client.getConfig()).rejects.toMatchObject({
+			status: 410,
+			userMessage:
+				"This donation flow has expired. Please refresh and try again.",
+		});
+	});
+});

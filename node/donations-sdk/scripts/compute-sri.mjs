@@ -17,6 +17,14 @@
  *   - sha512 is overkill for a 100 KB bundle and produces a noticeably
  *     longer integrity string in HTML.
  *
+ * The manifest also lists `inline_style_hashes`: the CSP hash of every
+ * constant `<style>` element React renders from the bundle (a library's
+ * `jsx("style", { children: "…" })` or `dangerouslySetInnerHTML: { __html:
+ * "…" }`). Such an element cannot carry the give frame's nonce, so the CDN
+ * router puts these hashes in the give frame's Content-Security-Policy
+ * (workers/donations-sdk-router/src/give-frame-policy.ts). They are read from
+ * the bundle bytes themselves, so they always match what ships.
+ *
  * Why base64 (not hex)?
  *   - The SRI attribute syntax is strictly base64; hex is non-conformant
  *     and Chrome/Firefox/Safari will refuse to load the script.
@@ -26,6 +34,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { inlineStyleHashes } from "./inline-style-hashes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, "..", "dist");
@@ -53,6 +63,7 @@ const manifest = {
 	integrity,
 	size_bytes: bundle.length,
 	algorithm: "sha384",
+	inline_style_hashes: inlineStyleHashes(bundle.toString("utf8")),
 };
 
 const outPath = path.join(distDir, "sri.json");

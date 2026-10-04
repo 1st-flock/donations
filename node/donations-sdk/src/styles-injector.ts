@@ -25,7 +25,12 @@ const STYLE_TAG_ID = "flock-donate-bundled-css";
 
 let injected = false;
 
-export function ensureStylesheetInjected(): void {
+/**
+ * `nonce`: the page's Content-Security-Policy nonce, when the page has one
+ * (the give frame's does), so a policy without 'unsafe-inline' admits the
+ * stylesheet.
+ */
+export function ensureStylesheetInjected(nonce?: string): void {
 	if (injected) return;
 	if (typeof document === "undefined") return;
 	if (document.getElementById(STYLE_TAG_ID)) {
@@ -35,6 +40,7 @@ export function ensureStylesheetInjected(): void {
 	const styleEl = document.createElement("style");
 	styleEl.id = STYLE_TAG_ID;
 	styleEl.setAttribute("data-flock-donate-css", "");
+	if (nonce) styleEl.setAttribute("nonce", nonce);
 	styleEl.textContent = bundledCss;
 	document.head.appendChild(styleEl);
 	injected = true;

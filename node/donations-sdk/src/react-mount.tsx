@@ -421,7 +421,66 @@ export interface MountOptions {
 	 * into the shared DonationFlow's `initialAmount`.
 	 */
 	initialAmount?: number;
+	/**
+	 * `card` (default): the form on a card with the church's logo and name,
+	 * for a church's own page. `panel`: the give frame inside the live-stream
+	 * player -- the form edge to edge in the player's panel, the church's
+	 * name only, and no platform colour (a church without its own colour
+	 * gets a neutral one).
+	 */
+	variant?: "card" | "panel";
+	/** Called once a gift has gone through (after the confirm succeeds). Nothing about the donor. */
+	onDone?: () => void;
+	/** Called when the donor cancels, or closes the thank-you. */
+	onClose?: () => void;
 }
+
+/**
+ * reCAPTCHA's notice, for a page that hides its badge. Google allows hiding
+ * the badge when the reCAPTCHA branding is visible in the user flow, with the
+ * text "This site is protected by reCAPTCHA."
+ * (developers.google.com/recaptcha/docs/faq, "I'd like to hide the reCAPTCHA
+ * badge. What is allowed?", checked 2026-10-03); this is Google's longer,
+ * long-standing wording, with its Privacy Policy and Terms of Service linked.
+ * The card processor's library runs reCAPTCHA before it tokenises a card; in
+ * the give frame its floating badge covered the Pay button, so the frame
+ * hides the badge (styles.entry.css, `.flock-give-frame`) and says this under
+ * the form instead. The only links in the give frame: these two, in a new tab.
+ */
+function RecaptchaNotice() {
+	const link = "underline underline-offset-2 hover:text-foreground";
+	return (
+		<p
+			data-recaptcha-notice=""
+			className="mt-4 text-xs leading-relaxed text-muted-foreground"
+		>
+			This site is protected by reCAPTCHA and the Google{" "}
+			<a
+				href="https://policies.google.com/privacy"
+				target="_blank"
+				rel="noopener noreferrer"
+				className={link}
+			>
+				Privacy Policy
+			</a>{" "}
+			and{" "}
+			<a
+				href="https://policies.google.com/terms"
+				target="_blank"
+				rel="noopener noreferrer"
+				className={link}
+			>
+				Terms of Service
+			</a>{" "}
+			apply.
+		</p>
+	);
+}
+
+/** The brand colour a `card` form uses when the church has none of its own. */
+const CARD_DEFAULT_COLOR = "#16a34a";
+/** A `panel` form's colour when the church has none: neutral, nobody's brand. */
+const PANEL_DEFAULT_COLOR = "#2563eb";
 
 export interface MountedFlow {
 	root: Root;
@@ -469,8 +528,11 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 		// the `--primary` aliases the public donate page uses, so the
 		// same set of components paint correctly under either token
 		// system.
+		const panel = current.variant === "panel";
 		const brandColor =
-			current.brandColorOverride || pageInfo.primary_color || "#16a34a";
+			current.brandColorOverride ||
+			pageInfo.primary_color ||
+			(panel ? PANEL_DEFAULT_COLOR : CARD_DEFAULT_COLOR);
 		const fg = contrastForeground(brandColor);
 		const colorOverrides = {
 			"--color-primary": brandColor,
@@ -480,6 +542,58 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 			"--primary-foreground": fg,
 			"--ring": brandColor,
 		} as React.CSSProperties;
+		const onCreateDonation = buildOnCreateDonation(
+			current.backend,
+			current.config,
+			sessionRef,
+		);
+		const provider = (
+			<DonationProvider
+				mode="guest"
+				churchId={pageInfo.church_id}
+				processorPublicKey={pageInfo.processor_public_key}
+				getPlatformFees={buildGetPlatformFees(current.config)}
+				getFeePreview={buildGetFeePreview(current.backend)}
+				getPlaidLinkToken={buildGetPlaidLinkToken(current.backend, sessionRef)}
+				onCreateDonation={async (data) => {
+					const confirmed = await onCreateDonation(data);
+					current.onDone?.();
+					return confirmed;
+				}}
+			>
+				<DonationFlow
+					donationPageInfo={pageInfo}
+					returnUrl={current.returnUrl ?? null}
+					initialAmount={current.initialAmount}
+					{...(current.onClose
+						? { onCancel: current.onClose, onComplete: current.onClose }
+						: {})}
+				/>
+			</DonationProvider>
+		);
+		if (panel) {
+			root.render(
+				<StrictMode>
+					<QueryClientProvider client={queryClient}>
+						<div
+							className={wrapperClass}
+							data-flock-sdk=""
+							data-variant="panel"
+							style={{ ...colorOverrides, borderRadius: 0 }}
+						>
+							<div className="min-h-full bg-background px-4 pt-3 pb-6">
+								<p className="mb-3 text-sm font-semibold text-foreground">
+									{pageInfo.church_name}
+								</p>
+								{provider}
+								{pageInfo.accept_card !== false ? <RecaptchaNotice /> : null}
+							</div>
+						</div>
+					</QueryClientProvider>
+				</StrictMode>,
+			);
+			return;
+		}
 		root.render(
 			<StrictMode>
 				<QueryClientProvider client={queryClient}>
@@ -505,30 +619,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 										Make a donation
 									</p>
 								</div>
-								<div className="p-6">
-									<DonationProvider
-										mode="guest"
-										churchId={pageInfo.church_id}
-										processorPublicKey={pageInfo.processor_public_key}
-										getPlatformFees={buildGetPlatformFees(current.config)}
-										getFeePreview={buildGetFeePreview(current.backend)}
-										getPlaidLinkToken={buildGetPlaidLinkToken(
-											current.backend,
-											sessionRef,
-										)}
-										onCreateDonation={buildOnCreateDonation(
-											current.backend,
-											current.config,
-											sessionRef,
-										)}
-									>
-										<DonationFlow
-											donationPageInfo={pageInfo}
-											returnUrl={current.returnUrl ?? null}
-											initialAmount={current.initialAmount}
-										/>
-									</DonationProvider>
-								</div>
+								<div className="p-6">{provider}</div>
 							</div>
 						</div>
 					</div>
