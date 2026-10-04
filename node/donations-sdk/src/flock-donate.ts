@@ -278,6 +278,14 @@ export class FlockDonate extends ReactiveElement {
 	private _mounted: MountedFlow | null = null;
 	private _initInFlight: Promise<void> | null = null;
 	/**
+	 * Which key and API host the load in flight is for, and its generation.
+	 * A load superseded by a newer key or host is discarded when it returns,
+	 * success or failure, so the form never mounts for a key the element no
+	 * longer has.
+	 */
+	private _initFor = "";
+	private _initGen = 0;
+	/**
 	 * Latches true after the first `updated()` pass runs validation +
 	 * mount. Needed because `changed.has("publishableKey")` is false on
 	 * the first update when no `publishable-key` attribute was supplied
@@ -401,10 +409,16 @@ export class FlockDonate extends ReactiveElement {
 
 	private _initBackendAndMount(): void {
 		if (!isValidPublishableKey(this.publishableKey)) return;
-		// Coalesce concurrent init runs (e.g. attribute change fires
-		// connectedCallback then immediately updated()).
-		if (this._initInFlight) return;
 		const baseUrl = this._resolveApiBaseUrl();
+		const initFor = `${this.publishableKey} ${baseUrl}`;
+		// Coalesce concurrent init runs for the same key and host (e.g. an
+		// attribute change fires connectedCallback then immediately
+		// updated()). A different key or host supersedes the load in flight:
+		// a page or framework wrapper that sets them again before the first
+		// config returns must get the form for what it set last.
+		if (this._initInFlight && this._initFor === initFor) return;
+		const gen = ++this._initGen;
+		this._initFor = initFor;
 		const backend = new BackendClient({
 			publishableKey: this.publishableKey,
 			baseUrl,
@@ -413,12 +427,15 @@ export class FlockDonate extends ReactiveElement {
 		// Pass `backend` explicitly so `_loadConfigAndMount` doesn't have
 		// to reach into `this._backendClient` and assert non-null — the
 		// caller already proved it's non-null by constructing it.
-		this._initInFlight = this._loadConfigAndMount(backend).finally(() => {
-			this._initInFlight = null;
+		this._initInFlight = this._loadConfigAndMount(backend, gen).finally(() => {
+			if (this._initGen === gen) this._initInFlight = null;
 		});
 	}
 
-	private async _loadConfigAndMount(backend: BackendClient): Promise<void> {
+	private async _loadConfigAndMount(
+		backend: BackendClient,
+		gen: number,
+	): Promise<void> {
 		// Inject the bundled Tailwind CSS into document.head exactly once
 		// per page. Cheap, idempotent, no-op on subsequent mounts.
 		ensureStylesheetInjected();
@@ -427,15 +444,20 @@ export class FlockDonate extends ReactiveElement {
 		// SOMETHING while we fetch /v1/embed/config. Plain DOM, no React.
 		this._renderLoadingPlaceholder();
 
+		let config: EmbedConfig;
 		try {
-			const config = await backend.getConfig();
-			this._embedConfig = config;
+			config = await backend.getConfig();
 		} catch (err) {
+			// A superseded load's failure is not this element's state.
+			if (gen !== this._initGen) return;
 			this._renderErrorPlaceholder(
 				err instanceof Error ? err.message : String(err),
 			);
 			return;
 		}
+		// Superseded while it loaded: the newer load mounts.
+		if (gen !== this._initGen) return;
+		this._embedConfig = config;
 
 		// Light DOM: the host element IS the container. Empty it first so
 		// the loading placeholder is replaced cleanly.
