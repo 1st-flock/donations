@@ -1,25 +1,31 @@
 /**
  * Spec 2 — Phases C + D of the runbook.
  *
- * Drives the donor-side browser flow against the seeded sandbox:
+ * Drives the donor-side browser flow against the seeded sandbox, exactly as
+ * a donor uses the embed (the shared DonationFlow from @1st-flock/donations):
  *
  *   1. Navigate to the preview server's donor page.
- *   2. Wait for <flock-donate> to register and call /v1/embed/config
- *      (proven by the amount-step rendering with suggested-amount pills).
- *   3. Walk amount → frequency → fund → cover-fees → donor → payment.
- *   4. Tokenize the processor canonical sandbox card via the embed's
- *      hosted card-field mount.
- *   5. Confirm — server posts to /v1/embed/sessions/:id/confirm,
- *      records a Donation row, fires donation.completed via the
- *      delivery worker.
- *   6. Assert the success-step renders with the right amount.
+ *   2. Wait for <flock-donate> to load /v1/embed/config (the amount field
+ *      renders only after it returns).
+ *   3. Details: custom amount, donor name, email, billing state and ZIP.
+ *   4. Payment method: Credit/Debit Card, with "Cover processing fees" off so
+ *      the gift is exactly AMOUNT_CENTS (spec 3 reconciles that amount).
+ *   5. Review & Pay: the processor's hosted card number and CVV iframes, our
+ *      own name and expiry fields, then Pay -- the server confirms the
+ *      session, records the Donation and fires donation.completed.
+ *   6. "Thank you for your gift!" with the amount.
  *   7. Poll the orchestrator's webhook sink for the donation.completed
  *      envelope; assert it arrives within WEBHOOK_WAIT_SECONDS.
+ *
+ * Selectors are the form's own ids, roles and words (the ones
+ * give-frame-local drives in the same flow); the widget exposes no test ids
+ * for the donor journey.
  */
 import { test, expect } from "@playwright/test";
 
 import {
   AMOUNT_CENTS,
+  BILLING,
   DONOR,
   SANDBOX_CARD,
   WEBHOOK_WAIT_SECONDS,
@@ -39,141 +45,81 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
     // 1. Navigate.
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // 2. Wait for the embed to upgrade + finish /v1/embed/config.
-    // The amount step is the first one that renders — its
-    // [data-testid="amount-continue"] only appears after config returns.
+    // 2. The amount field renders only once /v1/embed/config has returned.
     const root = page.locator("flock-donate");
     await expect(root).toBeVisible();
+    const amount = root.locator("#donation-custom-amount");
+    await expect(
+      amount,
+      "the donation form loads (not 'Donation form unavailable')",
+    ).toBeVisible({ timeout: 30_000 });
 
-    const amountContinue = root.locator(
-      '[data-testid="amount-continue"]',
-    );
-    await expect(amountContinue).toBeVisible({ timeout: 30_000 });
-
-    // 3a. Amount: type the custom amount (in dollars). $5 = 500 cents.
+    // 3. Details.
     const dollars = (AMOUNT_CENTS / 100).toFixed(2);
-    const customAmountInput = root.locator('input[type="number"]').first();
-    await customAmountInput.fill(dollars);
-    await amountContinue.click();
-
-    // 3b. Frequency: one-time is the default selection — just click next.
-    const freqNext = root.locator('[data-testid="frequency-next"]');
-    await expect(freqNext).toBeVisible({ timeout: 10_000 });
-    await freqNext.click();
-
-    // (Step 3 in the runbook — start-date — is skipped for one-time, so
-    // the router goes straight to fund.)
-
-    // 3c. Fund: pick the first fund in the list.
-    const fundList = root.locator('[data-testid="fund-list"]');
-    await expect(fundList).toBeVisible({ timeout: 10_000 });
-    const firstFundOption = fundList.locator("li").first();
-    await firstFundOption.click();
-    const fundNext = root.locator('[data-testid="fund-next"]');
-    await fundNext.click();
-
-    // 3d. Cover fees — the step may or may not render depending on
-    // theme/config. Skip past it gracefully.
-    const coverFeesNext = root.locator('[data-testid="cover-fees-next"]');
-    if (await coverFeesNext.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await coverFeesNext.click();
+    await amount.fill(dollars);
+    await root.locator("#donor-first-name").fill(DONOR.firstName);
+    await root.locator("#donor-last-name").fill(DONOR.lastName);
+    await root.locator("#donor-email").fill(DONOR.email);
+    const state = root.locator("#donor-billing-state");
+    if ((await state.evaluate((el) => el.tagName)) === "SELECT") {
+      await state.selectOption({ label: BILLING.stateName });
+    } else {
+      await state.click();
+      await page.getByRole("option", { name: BILLING.stateName }).click();
     }
+    await root.locator("#donor-billing-zip").fill(BILLING.zip);
+    await root.getByRole("button", { name: "Next" }).click();
 
-    // 3e. Donor info.
-    await root.locator('[data-testid="donor-first"]').fill(DONOR.firstName);
-    await root.locator('[data-testid="donor-last"]').fill(DONOR.lastName);
-    await root.locator('[data-testid="donor-email"]').fill(DONOR.email);
-    // phone is optional; fill anyway for fidelity to a real donor flow.
-    const phoneInput = root.locator('[data-testid="donor-phone"]');
-    if (await phoneInput.isVisible().catch(() => false)) {
-      await phoneInput.fill(DONOR.phone);
+    // 4. Payment method: card, without covering the fees.
+    await root.getByText("Credit/Debit Card", { exact: true }).click();
+    const coverFees = root.getByRole("switch", { name: /cover processing fees/i });
+    if ((await coverFees.count()) && (await coverFees.getAttribute("aria-checked")) === "true") {
+      await coverFees.click();
     }
-    await root.locator('[data-testid="donor-next"]').click();
+    await root.getByRole("button", { name: "Next" }).click();
+    await expect(root.getByText("Review & Pay")).toBeVisible({ timeout: 20_000 });
 
-    // 3f. Payment — Card tab is the default. The processor's JS mounts one
-    // iframe per hosted field into the ids the shared payments library
-    // registers (PAYMENT_MOUNT_IDS in libraries/node/payments).
-    //
-    // TWO iframes, not three: only the number and the CVV are hosted. Expiry
-    // is a plain field on our own form, passed to tokenize() as a value --
-    // the previous processor iframed it as a third field, which is why this
-    // spec used to wait for three and type into a #ccexp that no longer
-    // exists.
-    const paymentPanelCard = root.locator('[data-testid="payment-panel-card"]');
-    await expect(paymentPanelCard).toBeVisible({ timeout: 15_000 });
-
-    const numberMount = root.locator("#fst-payments-card-number");
-    await expect(numberMount).toBeVisible({ timeout: 15_000 });
-
-    // The constructor registers the mount points; the iframes are injected
-    // asynchronously by showCardForm(). Wait for both before typing --
-    // keystrokes sent before the iframe exists are silently dropped and
-    // tokenization then fails as though the card were blank.
-    await page.waitForFunction(
-      () => {
-        const host = document.querySelector("flock-donate");
-        const scope = host?.shadowRoot ?? document;
-        return (
-          !!scope.querySelector("#fst-payments-card-number iframe") &&
-          !!scope.querySelector("#fst-payments-card-cvv iframe")
-        );
-      },
-      { timeout: 30_000 },
-    );
-
-    const numberFrame = root
-      .locator("#fst-payments-card-number iframe")
-      .first()
-      .contentFrame();
-    await numberFrame.locator("input").first().fill(SANDBOX_CARD.number);
-
-    const cvvFrame = root
-      .locator("#fst-payments-card-cvv iframe")
-      .first()
-      .contentFrame();
-    await cvvFrame.locator("input").first().fill(SANDBOX_CARD.cvv);
-
-    // Expiry is ours, not the processor's — a normal input in our form.
-    const expiryField = root.locator('[data-testid="card-expiry"]');
-    if (await expiryField.count()) {
-      await expiryField.fill(
-        `${SANDBOX_CARD.expMonth}/${SANDBOX_CARD.expYear}`,
-      );
-    }
-
-    // Wait for the embed's "Card ready" status before clicking next. The
-    // status is rendered only once tokenization has returned a token, so it
-    // is the signal that the hosted fields were actually accepted rather
-    // than merely present.
-    const cardTokenStatus = root.locator(
-      '[data-testid="card-token-status"]',
-    );
-    await expect(cardTokenStatus).toBeVisible({ timeout: 30_000 });
-    await expect(cardTokenStatus).toContainText(/card ready/i, {
-      timeout: 30_000,
+    // 5. Card. The processor's JS injects one iframe per hosted field (number
+    // and CVV) asynchronously; keystrokes sent before an iframe has its input
+    // are dropped and tokenization then fails as though the card were blank.
+    // Name and expiry are plain fields on our own form.
+    await expect(root.locator("#fst-payments-card-expiry")).toBeVisible({
+      timeout: 20_000,
     });
+    const hosted = async (name: string) => {
+      await expect
+        .poll(
+          async () => (await page.frame({ name })?.locator("input").count()) ?? 0,
+          { message: `the processor's ${name} field loads`, timeout: 30_000 },
+        )
+        .toBeGreaterThan(0);
+      return page.frame({ name })!;
+    };
+    const numberFrame = await hosted("staxjs-number-fst-payments-card-number");
+    const cvvFrame = await hosted("staxjs-cvv-fst-payments-card-cvv");
+    await root
+      .locator("#fst-payments-card-name")
+      .fill(`${DONOR.firstName} ${DONOR.lastName}`);
+    await root
+      .locator("#fst-payments-card-expiry")
+      .pressSequentially(`${SANDBOX_CARD.expMonth}${SANDBOX_CARD.expYear}`, {
+        delay: 30,
+      });
+    await numberFrame
+      .locator("input")
+      .first()
+      .pressSequentially(SANDBOX_CARD.number, { delay: 30 });
+    await cvvFrame
+      .locator("input")
+      .first()
+      .pressSequentially(SANDBOX_CARD.cvv, { delay: 30 });
+    await root.getByRole("button", { name: "Pay" }).click();
 
-    await root.locator('[data-testid="payment-next"]').click();
-
-    // 3g. Confirmation step.
-    const submit = root.locator('[data-testid="confirmation-submit"]');
-    await expect(submit).toBeVisible({ timeout: 10_000 });
-    await submit.click();
-
-    // 4. Success state.
-    const successInline = root.locator('[data-testid="success-inline"]');
-    await expect(successInline).toBeVisible({ timeout: 30_000 });
-
-    const successAmount = root.locator('[data-testid="success-amount"]');
-    await expect(successAmount).toContainText(`$${dollars}`);
-
-    const confirmation = root.locator('[data-testid="success-confirmation"]');
-    await expect(confirmation).toBeVisible();
-    const confirmationText = await confirmation.innerText();
-    expect(
-      confirmationText.length,
-      "confirmation text should be non-empty",
-    ).toBeGreaterThan(0);
+    // 6. Success, with the amount given.
+    await expect(root.getByText("Thank you for your gift!")).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(root.getByText(`$${dollars}`).first()).toBeVisible();
 
     // 5. Webhook delivery — poll the orchestrator's sink JSONL for a
     // donation.completed envelope. The delivery worker fires on a short

@@ -32,6 +32,12 @@ export const DONOR = {
   phone: "+15555550100",
 } as const;
 
+/** The donor's billing address as the form asks for it (state and ZIP). */
+export const BILLING = {
+  stateName: "New York",
+  zip: "10001",
+} as const;
+
 /** Webhook events the smoke configures + asserts against. Mirrors the
  *  orchestrator default in main-api/tests/integration/sandbox/_orchestrator.py. */
 export const WEBHOOK_EVENTS: ReadonlyArray<string> = [

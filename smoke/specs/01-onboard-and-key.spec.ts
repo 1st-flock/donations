@@ -51,8 +51,12 @@ test.describe("Phase A + B — onboard, key, verify (cohort surfaces)", () => {
       card_tokenization_public_key?: string;
       organization?: { id?: string };
       funds?: Array<{ id: string; name: string }>;
+      payment_methods?: { card?: boolean; ach?: boolean };
     };
     expect(body.card_tokenization_public_key, "merchant has tokenization key").toBeTruthy();
+    // The embed renders a payment method only when the config offers it; a
+    // merchant seeded without card_enabled loads a form with no way to pay.
+    expect(body.payment_methods?.card, "the embed offers card payment").toBe(true);
     expect(body.organization?.id).toBe(sb.organization_id);
     // The orchestrator seeded one fund (General Fund) — assert it's listed.
     expect(Array.isArray(body.funds)).toBe(true);
