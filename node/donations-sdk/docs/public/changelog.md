@@ -25,7 +25,10 @@ The three artifacts version independently, but their initial GA releases ship to
   `/vX.Y.Z/give`). It is the donation form as a page of its own, for a giving
   panel inside a live-stream player: the player frames it, and card details
   stay in the form's own secure fields inside it. It shows the church's name
-  and colour and nothing else, and links nowhere.
+  and colour and nothing else, and links nowhere but to the two Google pages
+  reCAPTCHA's notice must name (the frame shows that notice in place of
+  reCAPTCHA's floating badge, which covered the Pay button in a narrow
+  panel).
 - The give frame is served with a strict Content-Security-Policy: nothing
   loads by default; its one script of ours runs by a per-response nonce and
   its integrity hash; only the payment and bank-linking providers' own
@@ -42,6 +45,20 @@ The three artifacts version independently, but their initial GA releases ship to
 ### Changed
 - Nothing for existing integrations: `<flock-donate>` and publishable keys
   work exactly as before.
+
+### Fixed
+- Browser embed: the bundle's stylesheet is built from the form's packages as
+  installed, in any checkout and in CI. Builds since the form moved into those
+  packages could ship a stylesheet without the form's classes, and an
+  unstyled form; the build now fails if the stylesheet is missing them.
+- Browser embed: on "Review & Pay", a payment error is shown right after the
+  Pay button (or the bank form's button), announced to screen readers and
+  brought into view, instead of at the top of the step where it could be out
+  of sight.
+- Browser embed: in the dark theme, the card-number and security-code fields
+  no longer show as white boxes; they match the form's other inputs.
+- Give frame: bank linking opens over the whole frame with no policy
+  violations.
 
 ## v1.4.1 — 2026-08-05
 
