@@ -1,0 +1,74 @@
+diff --git a/dist/index.js b/dist/index.js
+index f673a6d..071637f 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -16,7 +16,7 @@ function useDonationContext() {
+ }
+ 
+ // src/components/DonationFlow.tsx
+-import { useState as useState2, useCallback as useCallback3, useEffect as useEffect3 } from "react";
++import { forwardRef as forwardRef7, useState as useState2, useCallback as useCallback3, useEffect as useEffect3, useRef } from "react";
+ import {
+   ArrowLeft,
+   ArrowRight,
+@@ -1474,6 +1474,12 @@ function DonationFlow({
+     };
+   });
+   const [error, setError] = useState2(null);
++  const paymentErrorRef = useRef(null);
++  useEffect3(() => {
++    if (step === 3 && error) {
++      paymentErrorRef.current?.scrollIntoView?.({ block: "nearest" });
++    }
++  }, [step, error]);
+   const [isProcessing, setIsProcessing] = useState2(false);
+   const [isAllocationValid, setIsAllocationValid] = useState2(true);
+   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState2(null);
+@@ -2297,7 +2303,8 @@ function DonationFlow({
+           }
+         ) })
+       ] })
+-    )
++    ),
++    error && /* @__PURE__ */ jsx17(PaymentError, { ref: paymentErrorRef, message: error })
+   ] });
+   return /* @__PURE__ */ jsxs9("div", { className: cn("space-y-6", className), children: [
+     step < 4 && /* @__PURE__ */ jsxs9("div", { className: "pb-4", children: [
+@@ -2316,10 +2323,7 @@ function DonationFlow({
+         step === 3 && "Review your donation and complete payment."
+       ] })
+     ] }),
+-    error && /* @__PURE__ */ jsxs9("div", { className: "flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive mb-4", children: [
+-      /* @__PURE__ */ jsx17(AlertCircle, { className: "h-4 w-4 mt-0.5 shrink-0" }),
+-      /* @__PURE__ */ jsx17("span", { children: error })
+-    ] }),
++    error && step !== 3 && /* @__PURE__ */ jsx17(PaymentError, { message: error, className: "mb-4" }),
+     step === 1 && renderStep1(),
+     step === 2 && renderStep2(),
+     step === 3 && renderStep3(),
+@@ -2336,6 +2340,25 @@ function DonationFlow({
+     ] })
+   ] });
+ }
++var PaymentError = forwardRef7(
++  function PaymentError2({ message, className }, ref) {
++    return /* @__PURE__ */ jsxs9(
++      "div",
++      {
++        ref,
++        role: "alert",
++        className: cn(
++          "flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive",
++          className
++        ),
++        children: [
++          /* @__PURE__ */ jsx17(AlertCircle, { className: "h-4 w-4 mt-0.5 shrink-0", "aria-hidden": "true" }),
++          /* @__PURE__ */ jsx17("span", { children: message })
++        ]
++      }
++    );
++  }
++);
+ export {
+   CoverFeesToggle,
+   DonationFlow,
