@@ -414,7 +414,6 @@ smoke:e2e:full:
         --region "${AWS_REGION}" \
         --secret-id "${STAX_SECRET_ID}" \
         --query SecretString --output text)
-      export STAX_PARTNER_API_KEY=$(echo "$stax_json" | jq -r '.partner_api_key')
       export STAX_PLATFORM_API_KEY=$(echo "$stax_json" | jq -r '.platform_api_key')
       export STAX_PLATFORM_TOKENIZATION_KEY=$(echo "$stax_json" | jq -r '.platform_tokenization_key')
       echo "[smoke] fetching ${PLAID_SECRET_ID} from Secrets Manager"
@@ -428,7 +427,10 @@ smoke:e2e:full:
     #    A missing key in the JSON would surface as the literal string
     #    "null" from `jq -r`; treat that as missing too.
     - |
-      required="STAX_PARTNER_API_KEY STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET"
+      # No partner key: the orchestrator boots main-api without one (with it,
+      # boot reconciles Stax partner webhooks on the sandbox partner account
+      # dev and demo share).
+      required="STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET"
       missing=""
       for v in $required; do
         val="${!v:-}"

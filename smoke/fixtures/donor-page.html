@@ -49,48 +49,18 @@
     -->
     <script src="{{embed_bundle_url}}" defer></script>
 
+    <!--
+      The API host goes on the element as an attribute, so it is known when
+      the element starts loading /v1/embed/config. Set from script after
+      upgrade, the first load went to the production API with this sandbox
+      key; its 401 showed "Donation form unavailable".
+    -->
     <flock-donate
       publishable-key="{{publishable_key}}"
+      api-base-url="{{api_base_url}}"
       theme="light"
       data-testid="flock-donate-root"
     ></flock-donate>
-
-    <script>
-      // The embed's apiBaseUrl is a JS-only property (not an HTML
-      // attribute) by design — production hosts pin to api.1stflock.com
-      // via the bundle constant, and override per-environment in their
-      // build. The smoke needs to point it at the orchestrator's
-      // ephemeral http://127.0.0.1:<port> URL, so we set the property
-      // after the element upgrades.
-      (function () {
-        var apiBase = "{{api_base_url}}";
-        function patch() {
-          var el = document.querySelector("flock-donate");
-          if (!el) return;
-          // Wait for the custom element to be defined so the property
-          // setter on the class instance lands on the upgraded element.
-          customElements.whenDefined("flock-donate").then(function () {
-            try {
-              el.apiBaseUrl = apiBase;
-              // Force re-init so the new base URL is picked up by the
-              // backend client.
-              if (el.publishableKey) {
-                var pk = el.publishableKey;
-                el.publishableKey = "";
-                el.publishableKey = pk;
-              }
-            } catch (err) {
-              console.error("[smoke fixture] apiBaseUrl patch failed:", err);
-            }
-          });
-        }
-        if (document.readyState === "loading") {
-          document.addEventListener("DOMContentLoaded", patch);
-        } else {
-          patch();
-        }
-      })();
-    </script>
 
     <p class="meta">
       pk: <code>{{publishable_key}}</code><br />

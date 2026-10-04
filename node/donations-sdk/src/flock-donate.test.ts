@@ -126,20 +126,15 @@ async function mount(
  * promise resolve.
  *
  * Yields microtasks after detecting the call so that
- * `_loadConfigAndMount().finally(...)` runs and clears `_initInFlight`.
- * Without that flush, an immediate follow-up attribute change hits the
- * "init still in flight" early-return guard in `_initBackendAndMount`
- * and the expected re-mount never happens.
+ * `_loadConfigAndMount().finally(...)` runs and clears `_initInFlight`,
+ * leaving the element idle before the test's next step.
  */
 async function waitForMount(call = 1): Promise<MountOptions> {
 	await vi.waitFor(() => {
 		expect(mockedMountDonationFlow).toHaveBeenCalledTimes(call);
 	});
 	// Yield a full tick so `_loadConfigAndMount().finally(...)` fires and
-	// clears `_initInFlight`. Without this an immediate follow-up
-	// attribute change hits the "init still in flight" early-return
-	// guard in `_initBackendAndMount` and the expected re-mount never
-	// happens.
+	// clears `_initInFlight` before the test's next step.
 	await new Promise((r) => setTimeout(r, 0));
 	const opts = mockedMountDonationFlow.mock.calls[call - 1]?.[0];
 	if (!opts) throw new Error(`mountDonationFlow call #${call} not recorded`);
@@ -476,6 +471,89 @@ describe("<flock-donate> — backend wiring", () => {
 // ---------------------------------------------------------------------------
 // Mount lifecycle (load config → mount React)
 // ---------------------------------------------------------------------------
+
+describe("<flock-donate> — a key or API host changed while the config loads", () => {
+	/** A config response the test releases when it chooses. */
+	function deferred(): {
+		promise: Promise<Response>;
+		resolve: (r: Response) => void;
+	} {
+		let resolve!: (r: Response) => void;
+		const promise = new Promise<Response>((r) => {
+			resolve = r;
+		});
+		return { promise, resolve };
+	}
+	const okConfig = (orgId: string): Response =>
+		new Response(
+			JSON.stringify(
+				makeEmbedConfig({ organization: { id: orgId, name: orgId } }),
+			),
+			{
+				status: 200,
+				headers: { "Content-Type": "application/json" },
+			},
+		);
+	const keyOf = (
+		call: Parameters<typeof globalThis.fetch>,
+	): string | undefined =>
+		new Headers((call[1] as RequestInit | undefined)?.headers).get(
+			"X-Flock-Pk",
+		) ?? undefined;
+
+	// A page (or a framework wrapper) that sets the key again before the first
+	// config has come back used to be ignored: the first load mounted the form
+	// for the OLD key -- gifts for the wrong organization.
+	it("mounts the newer key's form, never the superseded one", async () => {
+		const first = deferred();
+		fetchSpy.mockReset();
+		fetchSpy.mockImplementationOnce(() => first.promise);
+		fetchSpy.mockImplementationOnce(() => Promise.resolve(okConfig("org_b")));
+		const el = await mount({ "publishable-key": "pk_test_aaa" });
+		el.publishableKey = "pk_test_bbb";
+		await el.updateComplete;
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+		expect(
+			keyOf(fetchSpy.mock.calls[1] as Parameters<typeof globalThis.fetch>),
+		).toBe("pk_test_bbb");
+		first.resolve(okConfig("org_a"));
+		const opts = await waitForMount();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(mockedMountDonationFlow).toHaveBeenCalledTimes(1);
+		expect(opts.config.organization.id).toBe("org_b");
+		expect(opts.backend).toBe(el.backendClient);
+	});
+
+	// The smoke page set the API host from script after the element had started
+	// loading from the default host; that load's 401 then showed "Donation form
+	// unavailable" over the form the right host would have served.
+	it("loads from the API host set while the first load runs, and the first load's failure never shows", async () => {
+		const first = deferred();
+		fetchSpy.mockReset();
+		fetchSpy.mockImplementationOnce(() => first.promise);
+		fetchSpy.mockImplementationOnce(() =>
+			Promise.resolve(okConfig("org_local")),
+		);
+		const el = await mount({ "publishable-key": "pk_test_aaa" });
+		el.apiBaseUrl = "http://127.0.0.1:9999";
+		await el.updateComplete;
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+		expect(String(fetchSpy.mock.calls[1]?.[0])).toContain(
+			"http://127.0.0.1:9999/v1/embed/config",
+		);
+		const opts = await waitForMount();
+		first.resolve(
+			new Response(JSON.stringify({ code: "invalid_key" }), {
+				status: 401,
+				headers: { "Content-Type": "application/json" },
+			}),
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		expect(opts.config.organization.id).toBe("org_local");
+		expect(el.querySelector(".flock-donate-error")).toBeNull();
+		expect(el.querySelector(".flock-donate-mount")).not.toBeNull();
+	});
+});
 
 describe("<flock-donate> — mount lifecycle", () => {
 	it("injects the bundled stylesheet exactly once on first mount", async () => {
