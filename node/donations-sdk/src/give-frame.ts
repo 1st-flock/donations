@@ -166,6 +166,72 @@ export interface GiveFrameOptions {
 	fetch?: typeof globalThis.fetch;
 }
 
+/** The <style> Plaid Link's loader writes into <head> when Link opens. */
+export const PLAID_LINK_STYLE_ID = "plaid-link-stylesheet";
+/**
+ * The <style> Plaid Link's loader appends to <body> first, to test whether
+ * this page allows a script-made stylesheet at all (`isInlineStylesheetSupported`):
+ * `#link-stylesheet-test-<0..99> { width: 100px; height: 100px; }`.
+ */
+const PLAID_PROBE_STYLE =
+	/^#link-stylesheet-test-\d{1,2} \{ width: 100px; height: 100px; \}$/;
+
+/**
+ * Let Plaid Link's two stylesheets in under this page's policy, without
+ * loosening it.
+ *
+ * Plaid's loader (link-initialize.js, allowed by script-src at its exact
+ * address) writes two <style> elements from script, observed in the release
+ * served 2026-10-03:
+ *   - when Link is created, a probe appended to <body> and removed at once,
+ *     to see whether this page lets a script-made stylesheet apply. Refused,
+ *     it raised a style-src-elem violation on every open, and Link fell back
+ *     to drawing itself with style attributes alone;
+ *   - when Link opens (on the probe's success), <style id="plaid-link-stylesheet">
+ *     appended to <head>: the rules that make Link's frame cover this page and
+ *     hold the page still behind it.
+ * Plaid gives them the nonce of `document.currentScript` read when that code
+ * is first evaluated, which is when Link is created, after the loader's own
+ * script has finished: there is no current script then, so no nonce even when
+ * the loader's <script> has one.
+ *
+ * So the frame gives those two elements, and only them, the page's nonce as
+ * Plaid appends them: `appendChild` on this page's <head> (that id) and
+ * <body> (that exact probe text), for a <style> with no nonce of its own.
+ * Every other node passes through untouched. Only script calls appendChild,
+ * so nothing written as HTML can use this, and script is already limited by
+ * script-src. Returns the function that puts <head> and <body> back.
+ */
+export function nonceForPlaidLink(doc: Document, nonce: string): () => void {
+	const restore: Array<() => void> = [];
+	const shim = (
+		parent: HTMLElement | null,
+		isPlaids: (style: HTMLStyleElement) => boolean,
+	): void => {
+		if (!parent) return;
+		const own = Object.getOwnPropertyDescriptor(parent, "appendChild");
+		const original = parent.appendChild;
+		parent.appendChild = function appendChild<T extends Node>(
+			this: HTMLElement,
+			node: T,
+		): T {
+			if (node instanceof HTMLStyleElement && !node.nonce && isPlaids(node)) {
+				node.nonce = nonce;
+			}
+			return original.call(this, node) as T;
+		};
+		restore.push(() => {
+			if (own) Object.defineProperty(parent, "appendChild", own);
+			else Reflect.deleteProperty(parent, "appendChild");
+		});
+	};
+	shim(doc.head, (style) => style.id === PLAID_LINK_STYLE_ID);
+	shim(doc.body, (style) => PLAID_PROBE_STYLE.test(style.textContent ?? ""));
+	return () => {
+		for (const put of restore) put();
+	};
+}
+
 /** The page behind the form, in the form's own light and dark backgrounds. */
 function paint(container: HTMLElement, dark: boolean): void {
 	const doc = container.ownerDocument;
@@ -225,6 +291,13 @@ export async function mountGiveFrame(
 		(globalThis as { __webpack_nonce__?: string }).__webpack_nonce__ =
 			opts.nonce;
 	}
+	const stopNoncing = opts.nonce
+		? nonceForPlaidLink(container.ownerDocument, opts.nonce)
+		: () => {};
+	// reCAPTCHA's floating badge sat over the Pay button's right end in a
+	// narrow panel. The stylesheet hides it under this class only (as Google
+	// documents, with visibility), and the form shows Google's notice instead.
+	container.ownerDocument.documentElement.classList.add("flock-give-frame");
 	ensureStylesheetInjected(opts.nonce);
 	say(container, "Getting things ready…");
 
@@ -239,6 +312,7 @@ export async function mountGiveFrame(
 		config = await backend.getConfig();
 	} catch (err) {
 		const ended = err instanceof ApiError && err.status === 410;
+		stopNoncing();
 		say(container, ended ? ENDED : UNAVAILABLE);
 		post(
 			{
@@ -287,6 +361,7 @@ export async function mountGiveFrame(
 		unmount: () => {
 			window.removeEventListener("keydown", onKey);
 			window.removeEventListener("message", onMessage);
+			stopNoncing();
 			mounted?.unmount();
 			mounted = null;
 		},

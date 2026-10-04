@@ -72,3 +72,30 @@
 	color: var(--color-foreground);
 	background: var(--color-background);
 }
+
+/*
+ * The card processor's card-number and CVV inputs are frames on the card
+ * vendor's origin, whose documents use the light scheme. A frame whose
+ * element's color-scheme differs from its document's gets an opaque canvas
+ * in the document's scheme (CSS Color Adjustment, "color-scheme" and frames):
+ * in a dark form, where the page's scheme is dark, that drew a white box
+ * under light text. Matching the element's scheme to the document keeps the
+ * frame transparent, so the field shows the form's own input background; the
+ * inputs' text colour is set from the form's foreground when they are made.
+ */
+.flock-donate-root #fst-payments-card-number iframe,
+.flock-donate-root #fst-payments-card-cvv iframe {
+	color-scheme: light;
+}
+
+/*
+ * The give frame (the Give panel inside the live-stream player) hides
+ * reCAPTCHA's floating badge, which covered the right end of the Pay button
+ * in a narrow panel, and shows Google's required notice in the form instead
+ * (react-mount.tsx, panel variant). Google's documented way: visibility, not
+ * display, so reCAPTCHA keeps working. Scoped to the give frame: on a
+ * church's own page <flock-donate> shows no notice, so the badge stays.
+ */
+.flock-give-frame .grecaptcha-badge {
+	visibility: hidden;
+}

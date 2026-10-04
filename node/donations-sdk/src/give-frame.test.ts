@@ -13,18 +13,21 @@
  *      close, Escape, unavailable -- and only the player's own origin; it
  *      takes a theme change only from that origin.
  *   4. It is white-label: nothing names the platform, and nothing links
- *      anywhere.
+ *      anywhere but to the two Google pages reCAPTCHA's notice must link to
+ *      (the notice stands in for reCAPTCHA's badge, which covered Pay).
  *   5. Anything going wrong is said calmly, without internal states.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BackendClient } from "./api/backend-client.js";
 import {
 	GIVE_MESSAGES,
 	type GiveFrameMount,
 	mountGiveFrame,
 	readGiveFrameParams,
 } from "./give-frame.js";
+import { mountDonationFlow } from "./react-mount.js";
 
 const SESSION =
 	"lgs1.eyJjIjoiMSIsInMiOiIyIiwieCI6MywibiI6IjQifQ.c2lnbmF0dXJlc2lnbmF0dXJlc2lnbmF0dXJlMTIzNDU2";
@@ -255,13 +258,43 @@ describe("the frame", () => {
 		expect(root?.classList.contains("dark")).toBe(true);
 	});
 
-	it("names nobody but the church and links nowhere", async () => {
+	it("names nobody but the church, and links only to reCAPTCHA's required Google pages", async () => {
 		h = await start();
 		await settle();
 		const text = h.container.textContent ?? "";
 		expect(text).not.toMatch(/1st\s*flock|1stflock|powered by|processed by/i);
-		expect(h.container.querySelectorAll("a[href]").length).toBe(0);
+		const links = [...h.container.querySelectorAll("a[href]")];
+		expect(links.map((a) => a.getAttribute("href"))).toEqual([
+			"https://policies.google.com/privacy",
+			"https://policies.google.com/terms",
+		]);
+		for (const a of links) {
+			expect(a.getAttribute("target")).toBe("_blank");
+			expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+		}
 		expect(h.container.innerHTML).not.toMatch(/1stflock/i);
+	});
+
+	it("hides reCAPTCHA's floating badge (it covered Pay) and shows Google's required notice instead", async () => {
+		h = await start();
+		await settle();
+		// The bundled stylesheet hides .grecaptcha-badge under this class only.
+		expect(
+			document.documentElement.classList.contains("flock-give-frame"),
+		).toBe(true);
+		const notice = h.container.querySelector("[data-recaptcha-notice]");
+		expect(notice?.textContent).toBe(
+			"This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.",
+		);
+	});
+
+	it("shows no reCAPTCHA notice to a church that takes no cards (reCAPTCHA never loads)", async () => {
+		h = await start(GOOD, async () =>
+			json(200, { ...CONFIG, payment_methods: { card: false, ach: true } }),
+		);
+		await settle();
+		expect(h.container.textContent).toContain("Grace Church");
+		expect(h.container.querySelector("[data-recaptcha-notice]")).toBeNull();
 	});
 
 	it("does not keep its own branded default color", async () => {
@@ -436,6 +469,124 @@ describe("under the give frame's Content-Security-Policy", () => {
 		m?.unmount();
 	});
 
+	/** Plaid Link's loader, as it writes its stylesheet when Link opens: built in script, appended to <head>. */
+	function plaidStyle(id = "plaid-link-stylesheet"): HTMLStyleElement {
+		const style = document.createElement("style");
+		style.id = id;
+		style.textContent = "#plaid-link-temporary-id{overflow:hidden}";
+		return style;
+	}
+	/** A nonce as a browser reports it ("" when none; happy-dom leaves it undefined). */
+	const nonceOf = (el: HTMLElement): string => el.nonce ?? "";
+
+	it("gives Plaid Link's own stylesheet the page's nonce as Plaid appends it to <head>", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		const style = plaidStyle();
+		expect(document.head.appendChild(style)).toBe(style);
+		expect(nonceOf(style)).toBe("bm9uY2Utb2YtdGhpcy1wYWdl");
+		// The attribute (which selectors could read) is not written.
+		expect(style.hasAttribute("nonce")).toBe(false);
+		m?.unmount();
+	});
+
+	it("gives nothing else in <head> the nonce: other styles, other ids, scripts", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		const other = plaidStyle("evil-stylesheet");
+		const lookalike = plaidStyle("plaid-link-stylesheet-2");
+		const script = document.createElement("script");
+		script.id = "plaid-link-stylesheet";
+		for (const el of [other, lookalike, script]) document.head.appendChild(el);
+		const inBody = document.body.appendChild(plaidStyle());
+		expect([other, lookalike, script, inBody].map(nonceOf)).toEqual([
+			"",
+			"",
+			"",
+			"",
+		]);
+		m?.unmount();
+	});
+
+	it("keeps a nonce Plaid already gave its stylesheet", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		const style = plaidStyle();
+		style.nonce = "cGxhaWRzLW93bi1ub25jZS12YWx1ZQ==";
+		document.head.appendChild(style);
+		expect(nonceOf(style)).toBe("cGxhaWRzLW93bi1ub25jZS12YWx1ZQ==");
+		m?.unmount();
+	});
+
+	it("gives Plaid's stylesheet probe the nonce as Plaid appends it to <body>, and nothing else there", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		const probe = document.createElement("style");
+		probe.textContent =
+			"#link-stylesheet-test-42 { width: 100px; height: 100px; }";
+		expect(document.body.appendChild(probe)).toBe(probe);
+		expect(nonceOf(probe)).toBe("bm9uY2Utb2YtdGhpcy1wYWdl");
+		const others = [
+			"#link-stylesheet-test-42 { width: 100px; height: 100px; } body{display:none}",
+			"#link-stylesheet-test-420 { width: 100px; height: 100px; }",
+			"body{background:url(https://evil.example/x)}",
+		].map((text) => {
+			const style = document.createElement("style");
+			style.textContent = text;
+			return document.body.appendChild(style);
+		});
+		expect(others.map(nonceOf)).toEqual(["", "", ""]);
+		// Plaid's id on a <style> in <body> is not Plaid's stylesheet either.
+		expect(nonceOf(document.body.appendChild(plaidStyle()))).toBe("");
+		// Everything else React or anyone appends to <body> passes through as it was.
+		const div = document.createElement("div");
+		expect(document.body.appendChild(div)).toBe(div);
+		m?.unmount();
+	});
+
+	it("puts <head> back when the frame is taken down", async () => {
+		const m = await freshStart("bm9uY2Utb2YtdGhpcy1wYWdl");
+		await settle();
+		expect(Object.hasOwn(document.head, "appendChild")).toBe(true);
+		expect(Object.hasOwn(document.body, "appendChild")).toBe(true);
+		m?.unmount();
+		expect(Object.hasOwn(document.head, "appendChild")).toBe(false);
+		expect(Object.hasOwn(document.body, "appendChild")).toBe(false);
+		const style = document.head.appendChild(plaidStyle());
+		expect(nonceOf(style)).toBe("");
+	});
+
+	it("leaves <head> alone when the page has no nonce", async () => {
+		const m = await freshStart();
+		await settle();
+		expect(Object.hasOwn(document.head, "appendChild")).toBe(false);
+		expect(nonceOf(document.head.appendChild(plaidStyle()))).toBe("");
+		m?.unmount();
+	});
+
+	it("puts <head> back when the frame cannot start (the session has ended)", async () => {
+		const { mountGiveFrame: mount } = await import("./give-frame.js");
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		await mount({
+			container,
+			location: {
+				hash: hash(GOOD),
+				protocol: FRAME.protocol,
+				hostname: FRAME.hostname,
+				pathname: "/v1/give",
+			},
+			parent: { postMessage: () => {} },
+			replaceUrl: () => {},
+			fetch: (async () =>
+				json(410, { detail: "gone" })) as unknown as typeof globalThis.fetch,
+			nonce: "bm9uY2Utb2YtdGhpcy1wYWdl",
+		});
+		await settle();
+		expect(Object.hasOwn(document.head, "appendChild")).toBe(false);
+		expect(Object.hasOwn(document.body, "appendChild")).toBe(false);
+	});
+
 	it("reads the nonce from its own script tag when it boots", async () => {
 		const { bootGiveFrameIfAsked } = await import("./give-frame.js");
 		const script = document.createElement("script");
@@ -466,5 +617,30 @@ describe("under the give frame's Content-Security-Policy", () => {
 			postSpy.mockRestore();
 			Reflect.deleteProperty(document, "currentScript");
 		}
+	});
+});
+
+describe("the reCAPTCHA notice outside the give frame", () => {
+	it("is not shown by <flock-donate> on a church's own page, where reCAPTCHA's badge stays", async () => {
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		const backend = new BackendClient({
+			giveSession: SESSION,
+			baseUrl: API,
+			fetch: (async () =>
+				json(200, CONFIG)) as unknown as typeof globalThis.fetch,
+		});
+		const flow = mountDonationFlow({
+			container,
+			backend,
+			config: CONFIG as unknown as Parameters<
+				typeof mountDonationFlow
+			>[0]["config"],
+			isDark: false,
+		});
+		await settle();
+		expect(container.textContent).toContain("Grace Church");
+		expect(container.querySelector("[data-recaptcha-notice]")).toBeNull();
+		flow.unmount();
 	});
 });

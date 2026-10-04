@@ -435,6 +435,48 @@ export interface MountOptions {
 	onClose?: () => void;
 }
 
+/**
+ * reCAPTCHA's notice, for a page that hides its badge. Google allows hiding
+ * the badge when the reCAPTCHA branding is visible in the user flow, with the
+ * text "This site is protected by reCAPTCHA."
+ * (developers.google.com/recaptcha/docs/faq, "I'd like to hide the reCAPTCHA
+ * badge. What is allowed?", checked 2026-10-03); this is Google's longer,
+ * long-standing wording, with its Privacy Policy and Terms of Service linked.
+ * The card processor's library runs reCAPTCHA before it tokenises a card; in
+ * the give frame its floating badge covered the Pay button, so the frame
+ * hides the badge (styles.entry.css, `.flock-give-frame`) and says this under
+ * the form instead. The only links in the give frame: these two, in a new tab.
+ */
+function RecaptchaNotice() {
+	const link = "underline underline-offset-2 hover:text-foreground";
+	return (
+		<p
+			data-recaptcha-notice=""
+			className="mt-4 text-xs leading-relaxed text-muted-foreground"
+		>
+			This site is protected by reCAPTCHA and the Google{" "}
+			<a
+				href="https://policies.google.com/privacy"
+				target="_blank"
+				rel="noopener noreferrer"
+				className={link}
+			>
+				Privacy Policy
+			</a>{" "}
+			and{" "}
+			<a
+				href="https://policies.google.com/terms"
+				target="_blank"
+				rel="noopener noreferrer"
+				className={link}
+			>
+				Terms of Service
+			</a>{" "}
+			apply.
+		</p>
+	);
+}
+
 /** The brand colour a `card` form uses when the church has none of its own. */
 const CARD_DEFAULT_COLOR = "#16a34a";
 /** A `panel` form's colour when the church has none: neutral, nobody's brand. */
@@ -544,6 +586,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 									{pageInfo.church_name}
 								</p>
 								{provider}
+								{pageInfo.accept_card !== false ? <RecaptchaNotice /> : null}
 							</div>
 						</div>
 					</QueryClientProvider>
