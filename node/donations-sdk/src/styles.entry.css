@@ -2,8 +2,14 @@
 
 @variant dark (&:where(.flock-donate-root.dark, .flock-donate-root.dark *));
 
-@source "../../../../libraries/node/donations/dist/**/*.js";
-@source "../../../../libraries/node/payments/dist/**/*.js";
+/*
+ * The form's classes live in its packages' built code, as installed for this
+ * package (pnpm links them into ./node_modules), so the stylesheet matches the
+ * exact versions the bundle inlines, in a worktree, a clean clone and CI alike.
+ * scripts/check-css.mjs fails the build if these find nothing.
+ */
+@source "../node_modules/@1st-flock/donations/dist/**/*.js";
+@source "../node_modules/@1st-flock/payments/dist/**/*.js";
 @source "../src/**/*.{ts,tsx}";
 
 /*

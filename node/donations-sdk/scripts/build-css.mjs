@@ -7,10 +7,14 @@
  * load exactly one `<script src>` and receive both the JS and the CSS
  * in a single round trip.
  *
- * Tailwind v4 is configured via the `src/styles.entry.css` file. The
- * `@source` directives point at the React shared lib's compiled
- * `dist/` JS (where Tailwind class strings live as plain strings) plus
- * our own SDK source. Any utility used by either tree gets emitted.
+ * Tailwind v4 is configured via the `src/styles.entry.css` file. Its
+ * `@source` directives point at the form packages' compiled `dist/` JS
+ * as INSTALLED in this package's node_modules (`@1st-flock/donations`,
+ * `@1st-flock/payments`; Tailwind class strings live there as plain
+ * strings) plus our own SDK source, so the stylesheet always matches the
+ * exact versions the bundle inlines, in any checkout and in CI. Any
+ * utility used by either tree gets emitted. `scripts/check-css.mjs`
+ * then fails the build if the form's classes are missing.
  *
  * Dark mode strategy: we use a custom `dark` variant scoped to
  * `.flock-donate-root.dark` so `dark:*` utilities only fire when our
@@ -19,7 +23,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,70 +41,7 @@ if (!existsSync(dirname(TAILWIND_OUTPUT))) {
 }
 
 if (!existsSync(TAILWIND_INPUT)) {
-	writeFileSync(
-		TAILWIND_INPUT,
-		`@import "tailwindcss";
-
-@variant dark (&:where(.flock-donate-root.dark, .flock-donate-root.dark *));
-
-@source "../../../../libraries/node/donations/dist/**/*.js";
-@source "../../../../libraries/node/payments/dist/**/*.js";
-@source "../src/**/*.{ts,tsx}";
-
-@theme {
-  --color-background: oklch(1 0 0);
-  --color-foreground: oklch(0.145 0 0);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0.145 0 0);
-  --color-popover: oklch(1 0 0);
-  --color-popover-foreground: oklch(0.145 0 0);
-  --color-primary: oklch(0.205 0 0);
-  --color-primary-foreground: oklch(0.985 0 0);
-  --color-secondary: oklch(0.97 0 0);
-  --color-secondary-foreground: oklch(0.205 0 0);
-  --color-muted: oklch(0.97 0 0);
-  --color-muted-foreground: oklch(0.556 0 0);
-  --color-accent: oklch(0.97 0 0);
-  --color-accent-foreground: oklch(0.205 0 0);
-  --color-destructive: oklch(0.577 0.245 27.325);
-  --color-destructive-foreground: oklch(0.985 0 0);
-  --color-border: oklch(0.922 0 0);
-  --color-input: oklch(0.922 0 0);
-  --color-ring: oklch(0.708 0 0);
-}
-
-.flock-donate-root.dark {
-  --color-background: oklch(0.145 0 0);
-  --color-foreground: oklch(0.985 0 0);
-  --color-card: oklch(0.205 0 0);
-  --color-card-foreground: oklch(0.985 0 0);
-  --color-popover: oklch(0.205 0 0);
-  --color-popover-foreground: oklch(0.985 0 0);
-  --color-primary: oklch(0.985 0 0);
-  --color-primary-foreground: oklch(0.205 0 0);
-  --color-secondary: oklch(0.269 0 0);
-  --color-secondary-foreground: oklch(0.985 0 0);
-  --color-muted: oklch(0.269 0 0);
-  --color-muted-foreground: oklch(0.708 0 0);
-  --color-accent: oklch(0.269 0 0);
-  --color-accent-foreground: oklch(0.985 0 0);
-  --color-border: oklch(0.269 0 0);
-  --color-input: oklch(0.269 0 0);
-  --color-ring: oklch(0.439 0 0);
-}
-
-.flock-donate-root {
-  font-family:
-    "Nunito",
-    system-ui,
-    -apple-system,
-    sans-serif;
-  color: var(--color-foreground);
-  background: var(--color-background);
-  border-radius: 12px;
-}
-`,
-	);
+	throw new Error(`[build-css] ${TAILWIND_INPUT} is missing`);
 }
 
 console.log(`[build-css] tailwindcss v4 → ${TAILWIND_OUTPUT}`);
