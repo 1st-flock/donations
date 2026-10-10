@@ -242,7 +242,7 @@ function buildGetPlaidLinkToken(
  * `plaid_public_token` + `plaid_account_id`. We unpack both shapes here to
  * produce a typed `ConfirmPayment`.
  */
-function buildOnCreateDonation(
+export function buildOnCreateDonation(
 	backend: BackendClient,
 	config: EmbedConfig,
 	sessionRef: { id: string | null },
@@ -369,6 +369,9 @@ function buildOnCreateDonation(
 			frequency: "one_time",
 			cover_fees: data.donor_covered_fees ?? false,
 			is_anonymous: isAnonymous,
+			...(data.show_name_on_screen === true && !isAnonymous
+				? { show_name_on_screen: true }
+				: {}),
 			payment,
 		});
 
@@ -565,6 +568,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 					donationPageInfo={pageInfo}
 					returnUrl={current.returnUrl ?? null}
 					initialAmount={current.initialAmount}
+					liveStream={current.config.live_stream?.name_on_screen === true}
 					{...(current.onClose
 						? { onCancel: current.onClose, onComplete: current.onClose }
 						: {})}
