@@ -254,7 +254,7 @@ describe("the frame", () => {
 		expect(box).not.toBeNull();
 		expect(box?.checked).toBe(false);
 		expect(h.container.textContent).toContain(
-			"show their amount briefly over the video and in the chat",
+			"show their amount briefly over the video and stay in this stream’s chat",
 		);
 	});
 

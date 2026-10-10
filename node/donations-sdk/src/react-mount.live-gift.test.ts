@@ -46,7 +46,12 @@ describe("a live-stream gift's confirm", () => {
 			expect.objectContaining({
 				show_name_on_screen: true,
 				is_anonymous: false,
-				donor: expect.objectContaining({ name: "Ada Lovelace" }),
+				// The names apart, so the server builds "Ada L." by the rule the preview showed.
+				donor: expect.objectContaining({
+					name: "Ada Lovelace",
+					first_name: "Ada",
+					last_name: "Lovelace",
+				}),
 			}),
 		);
 	});
@@ -72,5 +77,7 @@ describe("a live-stream gift's confirm", () => {
 			donor: { name: "Anonymous Donor" },
 		});
 		expect(sent).not.toHaveProperty("show_name_on_screen");
+		expect(sent.donor).not.toHaveProperty("first_name");
+		expect(sent.donor).not.toHaveProperty("last_name");
 	});
 });

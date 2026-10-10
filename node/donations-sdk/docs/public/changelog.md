@@ -17,6 +17,14 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.6.1
+
+### Fixed
+- Give frame: the confirm sends the donor's first and last names apart, so a
+  live-stream gift shown with its giver's name is the name the form previewed
+  ("Jane van der Berg" is Jane V. on both); the notice says a gift's line
+  stays in the stream's chat. (@1st-flock/donations 2.5.1.)
+
 ## v1.6.0
 
 ### Added

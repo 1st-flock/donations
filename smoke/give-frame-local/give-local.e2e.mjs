@@ -638,7 +638,7 @@ await scenario(
 			const box = form.getByRole("checkbox", { name: "Show my name on screen" });
 			assert.equal(await box.isChecked(), false, "the box starts unticked");
 			const notice = await form.getByTestId("live-gift-notice").innerText();
-			assert.match(notice, /show their amount briefly over the video and in the chat/);
+			assert.match(notice, /show their amount briefly over the video and stay in this stream’s chat/);
 			await o.page.screenshot({ path: `${OUT}/named-1-panel.png` });
 			const fields = await toCard(o, form, { showName: true, donor: NAMED_DONOR });
 			assert.match(
@@ -701,6 +701,8 @@ await scenario(
 		const o = await open(browser, "anonymous");
 		try {
 			const form = await formOf(o);
+			// A donor who first asks to be shown, then gives anonymously: the gift must still be nameless.
+			await form.getByRole("checkbox", { name: "Show my name on screen" }).check();
 			await form.getByRole("switch", { name: /donate anonymously/i }).click();
 			assert.equal(
 				await form.getByRole("checkbox", { name: "Show my name on screen" }).count(),
@@ -709,6 +711,11 @@ await scenario(
 			);
 			assert.match(await form.getByTestId("live-gift-notice").innerText(), /without your name/);
 			await form.getByRole("switch", { name: /donate anonymously/i }).click();
+			assert.equal(
+				await form.getByRole("checkbox", { name: "Show my name on screen" }).isChecked(),
+				false,
+				"the earlier tick did not survive going anonymous",
+			);
 			// Back to named and anonymous again, as a donor might: the gift stays nameless.
 			const fields = await toCard(o, form, { anonymous: true });
 			assert.match(await form.getByTestId("live-gift-summary").innerText(), /\$25\.00, no name/);

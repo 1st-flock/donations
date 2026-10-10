@@ -15,8 +15,8 @@ importers:
   node/donations-sdk:
     dependencies:
       '@1st-flock/donations':
-        specifier: ^2.5.0
-        version: 2.5.0(946ca149f3b51d2d21606f959ad683f1)
+        specifier: ^2.5.1
+        version: 2.5.1(946ca149f3b51d2d21606f959ad683f1)
       '@1st-flock/payments':
         specifier: ^2.3.2
         version: 2.3.2(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -186,8 +186,8 @@ importers:
 
 packages:
 
-  '@1st-flock/donations@2.5.0':
-    resolution: {integrity: sha1-oSOIm7101mWErJhwpII4aY/gYZw=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/donations/-/@1st-flock/donations-2.5.0.tgz}
+  '@1st-flock/donations@2.5.1':
+    resolution: {integrity: sha1-tTm8u9BpEMx5GuvWYxv43atB+K4=, tarball: https://gitlab.com/api/v4/projects/77609479/packages/npm/@1st-flock/donations/-/@1st-flock/donations-2.5.1.tgz}
     peerDependencies:
       '@1st-flock/payments': ^2.0.0
       '@radix-ui/react-label': ^2.0.0
@@ -2924,7 +2924,7 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@2.5.0(946ca149f3b51d2d21606f959ad683f1)':
+  '@1st-flock/donations@2.5.1(946ca149f3b51d2d21606f959ad683f1)':
     dependencies:
       '@1st-flock/payments': 2.3.2(@radix-ui/react-label@2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@radix-ui/react-select@2.2.6(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-label': 2.1.8(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
