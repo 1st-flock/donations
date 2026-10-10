@@ -17,6 +17,24 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.6.0
+
+### Added
+- Give frame: a gift given inside a live stream's player may show who gave
+  it. The form offers "Show my name on screen" -- unticked unless the donor
+  ticks it -- with a notice that gifts during the stream show their amount
+  briefly over the video and in the chat, a preview of the name ("Ada L."),
+  and an "On screen" line in the summary. An anonymous gift is never named:
+  the box goes and the notice says the amount shows without a name. The form
+  offers the choice only when the session's `/v1/embed/config` answer carries
+  `live_stream: {name_on_screen: true}`.
+- API: `/v1/embed/config` carries `live_stream` (null outside a give
+  session); the confirm accepts `show_name_on_screen`.
+
+### Changed
+- The summary no longer shows an empty donor and email above "Anonymous" for
+  an anonymous guest.
+
 ## v1.5.0 — unreleased
 
 ### Added

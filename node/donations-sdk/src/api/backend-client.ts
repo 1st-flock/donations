@@ -114,6 +114,13 @@ export interface EmbedConfig {
 	card_tokenization_public_key: string;
 	tax: EmbedTax;
 	payment_methods?: EmbedPaymentMethods;
+	/**
+	 * Present only for a give session from inside a live stream's player.
+	 * `name_on_screen`: the form may offer "Show my name on screen"
+	 * (confirm's `show_name_on_screen`); an API that does not say so would
+	 * ignore the choice, so the form does not offer it.
+	 */
+	live_stream?: { name_on_screen: boolean } | null;
 }
 
 export interface SessionCreateInput {
@@ -216,6 +223,11 @@ export interface ConfirmInput {
 	 * "Anonymous Donor" receipt.
 	 */
 	is_anonymous?: boolean;
+	/**
+	 * A gift given inside a live stream's player: the donor ticked "Show my
+	 * name on screen". Sent only then, and never for an anonymous gift.
+	 */
+	show_name_on_screen?: boolean;
 	payment: ConfirmPayment;
 }
 

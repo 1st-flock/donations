@@ -5,10 +5,3 @@ allowBuilds:
   '@parcel/watcher': set this to true or false
   esbuild: set this to true or false
   libxmljs2: set this to true or false
-# Review & Pay's payment error shown after the payment action (an alert,
-# scrolled into view) instead of at the top of the step, out of view in the
-# player's narrow Give panel. The patch is the build output of that change in
-# @1st-flock/donations (libraries/node, donations v2.3.4); remove it when the
-# SDK moves to 2.3.4 or later (pnpm then refuses the stale patch).
-patchedDependencies:
-  '@1st-flock/donations@2.3.3': patches/@1st-flock__donations@2.3.3.patch

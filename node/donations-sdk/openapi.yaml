@@ -1550,6 +1550,19 @@ components:
         tax: { $ref: '#/components/schemas/Tax' }
         payment_methods:
           $ref: '#/components/schemas/PaymentMethods'
+        live_stream:
+          description: |
+            Present only for a give session from inside a live stream's
+            player (null otherwise). `name_on_screen`: the form may offer
+            "Show my name on screen" (confirm's `show_name_on_screen`). A form
+            offers that choice only when this says it is honoured.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [name_on_screen]
+              properties:
+                name_on_screen: { type: boolean }
 
     SessionCreateRequest:
       type: object
@@ -1685,6 +1698,18 @@ components:
         cover_fees:
           type: boolean
           default: false
+        is_anonymous:
+          type: boolean
+          default: false
+          description: The church records the gift without the donor's name or email; `donor.email` may be omitted.
+        show_name_on_screen:
+          type: boolean
+          default: false
+          description: |
+            A gift given inside a live stream's player: the donor ticked "Show
+            my name on screen", so the gift floats with their first name and
+            last initial (read from the saved donation). Ignored for an
+            anonymous gift and outside a live stream's give session.
         payment: { $ref: '#/components/schemas/ConfirmPayment' }
 
     PaymentMethod:

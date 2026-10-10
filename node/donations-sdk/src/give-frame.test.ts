@@ -245,6 +245,28 @@ describe("the frame", () => {
 		]);
 	});
 
+	it("offers Show my name on screen, unticked, only when the session's config says it is honoured", async () => {
+		h = await start(GOOD, async () =>
+			json(200, { ...CONFIG, live_stream: { name_on_screen: true } }),
+		);
+		await settle();
+		const box = h.container.querySelector<HTMLInputElement>("#live-show-name");
+		expect(box).not.toBeNull();
+		expect(box?.checked).toBe(false);
+		expect(h.container.textContent).toContain(
+			"show their amount briefly over the video and in the chat",
+		);
+	});
+
+	it("offers nothing about the screen when the API does not say it honours the choice", async () => {
+		h = await start();
+		await settle();
+		expect(h.container.querySelector("#live-show-name")).toBeNull();
+		expect(
+			h.container.querySelector('[data-testid="live-gift-notice"]'),
+		).toBeNull();
+	});
+
 	it("drops the session from the address once it has it", async () => {
 		h = await start();
 		expect(h.replaced).toEqual(["/v1/give"]);
