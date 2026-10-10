@@ -32,6 +32,9 @@ The three artifacts version independently, but their initial GA releases ship to
   session); the confirm accepts `show_name_on_screen`.
 
 ### Changed
+- Give frame: Back / Next stay pinned to the bottom of the panel while the
+  step scrolls above them, so the way on is always in view in a short panel;
+  a one-option "Donation Type" selector (one-time only) is no longer shown.
 - The summary no longer shows an empty donor and email above "Anonymous" for
   an anonymous guest.
 
