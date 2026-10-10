@@ -569,6 +569,7 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 					returnUrl={current.returnUrl ?? null}
 					initialAmount={current.initialAmount}
 					liveStream={current.config.live_stream?.name_on_screen === true}
+					layout={current.variant === "panel" ? "panel" : "page"}
 					{...(current.onClose
 						? { onCancel: current.onClose, onComplete: current.onClose }
 						: {})}

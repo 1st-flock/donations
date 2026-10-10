@@ -258,6 +258,13 @@ describe("the frame", () => {
 		);
 	});
 
+	it("keeps Back / Next in view at the bottom of the panel", async () => {
+		h = await start();
+		await settle();
+		const nav = h.container.querySelector('[data-testid="donation-nav"]');
+		expect(nav?.getAttribute("data-pinned")).toBe("true");
+	});
+
 	it("offers nothing about the screen when the API does not say it honours the choice", async () => {
 		h = await start();
 		await settle();
