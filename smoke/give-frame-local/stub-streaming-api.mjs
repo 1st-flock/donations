@@ -126,7 +126,12 @@ http
 			const amount = String(h.amount_display ?? "").trim();
 			if (!amount || [...amount].length > 24) return send(res, 400, { error: "invalid_highlight" });
 			if (state !== "live" && state !== "starting") return send(res, 409, { error: "not_live", detail: "" });
-			const out = JSON.stringify({ id: h.id, kind: "gift", amount_display: amount });
+			// A name only for a giver who chose to be shown: passed on when it is a short string, as
+			// streaming-api's giftName does; the room itself decides whether to show it.
+			const name = typeof h.name === "string" ? h.name.trim() : "";
+			const gift = { id: h.id, kind: "gift", amount_display: amount };
+			if (name !== "" && [...name].length <= 80) gift.name = name;
+			const out = JSON.stringify(gift);
 			const roomPath = `/rooms/${PID}/highlight`;
 			const r = await fetch(`${ROOM_ORIGIN}${roomPath}`, {
 				method: "POST",

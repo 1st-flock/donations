@@ -147,6 +147,9 @@ export interface ConfirmAddress {
 
 export interface ConfirmDonor {
 	name: string;
+	/** The names apart, as typed (never for an anonymous gift): what a live-stream gift's name is built from. */
+	first_name?: string;
+	last_name?: string;
 	/**
 	 * Donor email. Optional when ``is_anonymous=true`` on the parent
 	 * ``ConfirmInput``; required for non-anonymous donations.

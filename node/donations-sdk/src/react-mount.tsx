@@ -361,6 +361,18 @@ export function buildOnCreateDonation(
 		const confirmed = await backend.confirmSession(sessionRef.id, {
 			donor: {
 				name: donorName,
+				// The names apart: a live-stream gift shown with its giver's name is
+				// built from them, by the rule the form's preview shows.
+				...(isAnonymous
+					? {}
+					: {
+							...(data.donor_first_name
+								? { first_name: data.donor_first_name }
+								: {}),
+							...(data.donor_last_name
+								? { last_name: data.donor_last_name }
+								: {}),
+						}),
 				// Pass undefined when anonymous so the API treats donor.email
 				// as omitted (matches the optional EmailStr | None schema).
 				email: isAnonymous ? undefined : (data.donor_email ?? undefined),

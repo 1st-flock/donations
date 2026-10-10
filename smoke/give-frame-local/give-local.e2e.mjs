@@ -64,6 +64,13 @@ const DONOR = {
 	last: "Quillfeather",
 	email: "ruthanne.quillfeather@example.com",
 };
+// The donor who asks to be shown with her gift: a different person, so the unnamed scenario's
+// "Ruthanne never reaches a viewer" still means something with her gift in the room's history.
+const NAMED_DONOR = {
+	first: "Marisol",
+	last: "Quintanilla",
+	email: "marisol.quintanilla@example.com",
+};
 // The processor's published ACH sandbox values: this routing number with this account succeeds.
 const ACH_OK = { routing: "021000021", account: "9876543210" };
 // A church's own page embedding the player with its own snippet, on a loopback origin the local give
@@ -231,13 +238,25 @@ async function formOf(o) {
 async function toReview(
 	o,
 	form,
-	{ amount, coverFees = true, method = "Credit/Debit Card" } = {},
+	{
+		amount,
+		coverFees = true,
+		method = "Credit/Debit Card",
+		anonymous = false,
+		showName = false,
+		donor = DONOR,
+	} = {},
 ) {
 	if (amount) await form.locator("#donation-custom-amount").fill(amount);
 	else await form.getByRole("button", { name: "$25" }).first().click();
-	await form.locator("#donor-first-name").fill(DONOR.first);
-	await form.locator("#donor-last-name").fill(DONOR.last);
-	await form.locator("#donor-email").fill(DONOR.email);
+	if (anonymous) {
+		await form.getByRole("switch", { name: /donate anonymously/i }).click();
+	} else {
+		await form.locator("#donor-first-name").fill(donor.first);
+		await form.locator("#donor-last-name").fill(donor.last);
+		await form.locator("#donor-email").fill(donor.email);
+	}
+	if (showName) await form.getByRole("checkbox", { name: "Show my name on screen" }).check();
 	// The state picker exactly as a viewer uses it (it is the form's dropdown).
 	const state = form.locator("#donor-billing-state");
 	if ((await state.evaluate((el) => el.tagName)) === "SELECT")
@@ -461,7 +480,7 @@ const browser = await chromium.launch();
 
 // ------------------------------------------------------------------ success
 await scenario(
-	"success: sandbox card, covered fees, the room floats the chosen amount only",
+	"success: sandbox card, covered fees, named but not on screen -- the room floats the chosen amount only",
 	async () => {
 		const before = counts();
 		const o = await open(browser, "success");
@@ -587,6 +606,150 @@ await scenario(
 				`${OUT}/success-ws.json`,
 				JSON.stringify(o.seen.ws, null, 1),
 			);
+			closing.push(o.context);
+		}
+	},
+);
+
+// ---------------------------------------------------- named, on screen
+/** What the stage shows: the gift pill over the video, and the chat's gift lines. */
+async function stageGifts(o) {
+	return o.watch.evaluate(() => ({
+		pills: [...document.querySelectorAll('[data-float="gift"]')].map((e) => e.textContent?.trim() ?? ""),
+		chat: [...document.querySelectorAll("[data-gift]")].map((e) => e.textContent?.trim() ?? ""),
+	}));
+}
+
+/** The chat, opened from the bar if it is not already showing (where it cannot dock it waits to be asked). */
+async function openChat(o) {
+	const show = o.watch.getByRole("button", { name: "Show chat" });
+	if ((await show.count()) > 0) await show.click();
+	await o.watch.waitForSelector('[data-testid="live-room-panel"]', { timeout: 10_000 });
+	await o.page.waitForTimeout(300);
+}
+
+await scenario(
+	"named, on screen: the donor ticks Show my name on screen -> 'Marisol Q. · $25' over the video and in the chat",
+	async () => {
+		const before = counts();
+		const o = await open(browser, "named");
+		try {
+			const form = await formOf(o);
+			const box = form.getByRole("checkbox", { name: "Show my name on screen" });
+			assert.equal(await box.isChecked(), false, "the box starts unticked");
+			const notice = await form.getByTestId("live-gift-notice").innerText();
+			assert.match(notice, /show their amount briefly over the video and stay in this stream’s chat/);
+			await o.page.screenshot({ path: `${OUT}/named-1-panel.png` });
+			const fields = await toCard(o, form, { showName: true, donor: NAMED_DONOR });
+			assert.match(
+				await form.getByTestId("live-gift-summary").innerText(),
+				/Marisol Q\. · \$25\.00/,
+				"the summary shows what will be on screen",
+			);
+			await fillCard(o, form, fields, SUCCESS);
+			await pay(o, form);
+			await form.waitForSelector("text=Thank you for your gift!", { timeout: 45_000 });
+			for (let i = 0; i < 40 && gifts(o).length === 0; i++) await o.page.waitForTimeout(250);
+			let shown = await stageGifts(o);
+			for (let i = 0; i < 20 && shown.pills.length === 0; i++) {
+				await o.page.waitForTimeout(100);
+				shown = await stageGifts(o);
+			}
+			await o.page.screenshot({ path: `${OUT}/named-2-float.png` });
+			assert.deepEqual(shown.pills, ["Marisol Q. · $25"], "the pill over the video names the giver with the amount");
+			await form.getByRole("button", { name: "Close" }).click();
+			await o.page.waitForTimeout(500);
+			await openChat(o);
+			shown = await stageGifts(o);
+			await o.page.screenshot({ path: `${OUT}/named-3-chat.png` });
+			assert.ok(shown.chat.some((t) => t.includes("Marisol Q. gave $25")), `the chat names the giver: ${JSON.stringify(shown.chat)}`);
+			const after = counts();
+			assert.equal(after.donations, before.donations + 1, "one donation recorded");
+			assert.equal(after.gifts, before.gifts + 1, "one live gift recorded");
+			const row = sql(
+				`select d.id, d.is_anonymous, d.donor_name from donations d where d.church_id='${CHURCH}' order by d.created_at desc limit 1`,
+			).split("\t");
+			const gift = sql(`select show_name, amount_display from streaming_live_gifts where donation_id='${row[0]}'`).split("\t");
+			assert.equal(row[1], "f", "not anonymous");
+			assert.equal(gift[0], "t", "the gift's row records that it was named");
+			const g = gifts(o).find((m) => m.id === `donation-${row[0]}`);
+			assert.ok(g, "the room delivered this donation's gift");
+			assert.deepEqual(Object.keys(g).sort(), ["amount_display", "at", "id", "kind", "name", "type"]);
+			assert.equal(g.name, "Marisol Q.");
+			assert.equal(g.amount_display, "$25");
+			// First name and last initial only: the full last name and the email reach no viewer surface.
+			const viewerVisible = [
+				...o.seen.ws.map((f) => f.payload),
+				await o.page.evaluate(() => document.body.innerText),
+				readFileSync(ROOM_LOG, "utf8"),
+			].join("\n");
+			for (const x of [NAMED_DONOR.last, NAMED_DONOR.email])
+				assert.ok(!viewerVisible.includes(x), `"${x}" never reaches a viewer surface`);
+			assert.deepEqual(violations(o), [], "no CSP violations");
+			return { room_frame: g, live_gift: { show_name: gift[0], amount_display: gift[1] }, stage: shown };
+		} finally {
+			closing.push(o.context);
+		}
+	},
+);
+
+// ------------------------------------------------------------ anonymous
+await scenario(
+	"anonymous: the gift floats its amount, never a name; the church records no donor",
+	async () => {
+		const before = counts();
+		const o = await open(browser, "anonymous");
+		try {
+			const form = await formOf(o);
+			// A donor who first asks to be shown, then gives anonymously: the gift must still be nameless.
+			await form.getByRole("checkbox", { name: "Show my name on screen" }).check();
+			await form.getByRole("switch", { name: /donate anonymously/i }).click();
+			assert.equal(
+				await form.getByRole("checkbox", { name: "Show my name on screen" }).count(),
+				0,
+				"no name-on-screen choice for an anonymous gift",
+			);
+			assert.match(await form.getByTestId("live-gift-notice").innerText(), /without your name/);
+			await form.getByRole("switch", { name: /donate anonymously/i }).click();
+			assert.equal(
+				await form.getByRole("checkbox", { name: "Show my name on screen" }).isChecked(),
+				false,
+				"the earlier tick did not survive going anonymous",
+			);
+			// Back to named and anonymous again, as a donor might: the gift stays nameless.
+			const fields = await toCard(o, form, { anonymous: true });
+			assert.match(await form.getByTestId("live-gift-summary").innerText(), /\$25\.00, no name/);
+			await fillCard(o, form, fields, SUCCESS);
+			await pay(o, form);
+			await form.waitForSelector("text=Thank you for your gift!", { timeout: 45_000 });
+			for (let i = 0; i < 40 && gifts(o).length === 0; i++) await o.page.waitForTimeout(250);
+			let shown = await stageGifts(o);
+			for (let i = 0; i < 20 && shown.pills.length === 0; i++) {
+				await o.page.waitForTimeout(100);
+				shown = await stageGifts(o);
+			}
+			await o.page.screenshot({ path: `${OUT}/anonymous-1-float.png` });
+			assert.deepEqual(shown.pills, ["$25"], "the pill shows the amount alone");
+			await form.getByRole("button", { name: "Close" }).click();
+			await o.page.waitForTimeout(500);
+			await openChat(o);
+			shown = await stageGifts(o);
+			assert.ok(shown.chat.some((t) => t.includes("A gift of $25 was given")), JSON.stringify(shown.chat));
+			const after = counts();
+			assert.equal(after.donations, before.donations + 1, "one donation recorded");
+			const row = sql(
+				`select d.id, d.is_anonymous, coalesce(d.donor_email,'<null>') from donations d where d.church_id='${CHURCH}' order by d.created_at desc limit 1`,
+			).split("\t");
+			assert.equal(row[1], "t", "saved as anonymous");
+			assert.equal(row[2], "<null>", "no donor email kept");
+			const gift = sql(`select show_name from streaming_live_gifts where donation_id='${row[0]}'`);
+			assert.equal(gift, "f", "the gift was not named");
+			const g = gifts(o).find((m) => m.id === `donation-${row[0]}`);
+			assert.ok(g, "the room delivered this donation's gift");
+			assert.deepEqual(Object.keys(g).sort(), ["amount_display", "at", "id", "kind", "type"], "no name in the frame");
+			assert.deepEqual(violations(o), [], "no CSP violations");
+			return { room_frame: g, stage: shown };
+		} finally {
 			closing.push(o.context);
 		}
 	},
