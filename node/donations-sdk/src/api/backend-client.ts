@@ -231,6 +231,12 @@ export interface ConfirmInput {
 	 * name on screen". Sent only then, and never for an anonymous gift.
 	 */
 	show_name_on_screen?: boolean;
+	/**
+	 * With show_name_on_screen: the name the form showed the donor it would
+	 * show ("Jane D."). The gift is named only when the server's own name for
+	 * them is exactly this -- never more than the donor agreed to.
+	 */
+	shown_name?: string;
 	payment: ConfirmPayment;
 }
 

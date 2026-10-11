@@ -17,6 +17,17 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.6.2
+
+### Fixed
+- Give frame: a live-stream gift is named only with the name the form
+  previewed. The confirm sends that name (`shown_name`) and the API names the
+  gift only when its own name for the donor is exactly it -- and only when the
+  first and last names are the name the donation is saved under. The preview
+  is cleaned exactly as the live room cleans a name, and a name the room would
+  not show (one that mixes alphabets) is not previewed: the form says the gift
+  will show its amount only. (@1st-flock/donations 2.5.2.)
+
 ## v1.6.1
 
 ### Fixed

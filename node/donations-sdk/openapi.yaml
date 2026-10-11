@@ -1708,8 +1708,17 @@ components:
           description: |
             A gift given inside a live stream's player: the donor ticked "Show
             my name on screen", so the gift floats with their first name and
-            last initial (read from the saved donation). Ignored for an
-            anonymous gift and outside a live stream's give session.
+            last initial. Ignored for an anonymous gift, outside a live
+            stream's give session, and without `shown_name`.
+        shown_name:
+          type: string
+          maxLength: 200
+          description: |
+            With `show_name_on_screen`: the name the form showed the donor it
+            would show ("Jane D."). The gift is named only when the server's
+            own name for the donor -- the first word of `donor.first_name` and
+            the first letter of `donor.last_name`, which together must be
+            `donor.name` -- is exactly this; otherwise it floats by its amount.
         payment: { $ref: '#/components/schemas/ConfirmPayment' }
 
     PaymentMethod:

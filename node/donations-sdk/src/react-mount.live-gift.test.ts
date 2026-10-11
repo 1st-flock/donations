@@ -1,8 +1,8 @@
 /**
  * A gift given inside a live stream's player: the confirm carries
- * show_name_on_screen only when the donor ticked "Show my name on screen" on a
- * gift that is not anonymous -- the server reads the name from the saved
- * donation; this only says what was chosen.
+ * show_name_on_screen, with the name the form previewed (shown_name), only
+ * when the donor ticked "Show my name on screen" on a gift that is not
+ * anonymous -- the server names the gift only with exactly that name.
  */
 import type { CreateDonationData } from "@1st-flock/donations";
 import { describe, expect, it, vi } from "vitest";
@@ -40,11 +40,13 @@ describe("a live-stream gift's confirm", () => {
 		await buildOnCreateDonation(fake, CONFIG, { id: null })({
 			...GIFT,
 			show_name_on_screen: true,
+			shown_name: "Ada L.",
 		});
 		expect(confirmSession).toHaveBeenCalledWith(
 			"s-1",
 			expect.objectContaining({
 				show_name_on_screen: true,
+				shown_name: "Ada L.",
 				is_anonymous: false,
 				// The names apart, so the server builds "Ada L." by the rule the preview showed.
 				donor: expect.objectContaining({
@@ -54,6 +56,17 @@ describe("a live-stream gift's confirm", () => {
 				}),
 			}),
 		);
+	});
+
+	it("asks nothing without the name the form previewed (no name to show)", async () => {
+		const { fake, confirmSession } = backend();
+		await buildOnCreateDonation(fake, CONFIG, { id: null })({
+			...GIFT,
+			show_name_on_screen: true,
+		});
+		const sent = confirmSession.mock.calls[0]?.[1];
+		expect(sent).not.toHaveProperty("show_name_on_screen");
+		expect(sent).not.toHaveProperty("shown_name");
 	});
 
 	it("asks nothing when they did not", async () => {
@@ -70,6 +83,7 @@ describe("a live-stream gift's confirm", () => {
 			...GIFT,
 			is_anonymous: true,
 			show_name_on_screen: true,
+			shown_name: "Ada L.",
 		});
 		const sent = confirmSession.mock.calls[0]?.[1];
 		expect(sent).toMatchObject({
@@ -77,6 +91,7 @@ describe("a live-stream gift's confirm", () => {
 			donor: { name: "Anonymous Donor" },
 		});
 		expect(sent).not.toHaveProperty("show_name_on_screen");
+		expect(sent).not.toHaveProperty("shown_name");
 		expect(sent.donor).not.toHaveProperty("first_name");
 		expect(sent.donor).not.toHaveProperty("last_name");
 	});

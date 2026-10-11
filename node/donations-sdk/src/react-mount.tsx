@@ -381,8 +381,12 @@ export function buildOnCreateDonation(
 			frequency: "one_time",
 			cover_fees: data.donor_covered_fees ?? false,
 			is_anonymous: isAnonymous,
-			...(data.show_name_on_screen === true && !isAnonymous
-				? { show_name_on_screen: true }
+			// With the name the form previewed: the server names the gift only
+			// with exactly this, so the screen shows what the donor agreed to.
+			...(data.show_name_on_screen === true &&
+			!isAnonymous &&
+			typeof data.shown_name === "string"
+				? { show_name_on_screen: true, shown_name: data.shown_name }
 				: {}),
 			payment,
 		});
