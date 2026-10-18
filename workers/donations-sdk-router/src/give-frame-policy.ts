@@ -79,8 +79,9 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function giveFrameEnvironment(hostname: string): GiveFrameEnvironment | null {
 	if (hostname === "payments.1stflock.com") return "live";
 	if (hostname === "sandbox.payments.1stflock.com") return "sandbox";
-	// `wrangler dev` on this computer: local development only. A deployed Worker
-	// is reached by its custom domains and never sees a loopback Host.
+	// Running the server on this computer: local development only. In the
+	// cluster the load balancer admits only the three public hostnames, so a
+	// deployed router never sees a loopback Host.
 	if (LOOPBACK.has(hostname)) return "local";
 	return null;
 }
