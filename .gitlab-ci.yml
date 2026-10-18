@@ -15,7 +15,11 @@
 #
 # Pipeline shape:
 #
-#   stages: test → security → publish → postpublish
+#   stages: test → build → manifest → security → publish → deploy
+#
+# - build, manifest, deploy: the donations-sdk-router image, on branch pushes
+#   only (see "donations-sdk-router -> Kubernetes" below). A tag pipeline
+#   builds no image.
 #
 # - test: per-language test+build+typecheck. Scoped via `changes:` on
 #   MR + main pushes (no need to run Go tests on a Python-only edit).
@@ -88,17 +92,27 @@
 # by smoke:e2e:full to fetch the payment processor + Plaid sandbox creds from Secrets
 # Manager.
 include:
+  - template: Jobs/Container-Scanning.gitlab-ci.yml
   - project: 1st-flock/pipelines
     ref: main
     file: aws_auth.yml
   - project: 1st-flock/pipelines
     ref: main
     file: apk_add.yml
+  - project: 1st-flock/pipelines
+    ref: main
+    file: docker_build.yml
+  - project: 1st-flock/pipelines
+    ref: main
+    file: ecr_build_deploy.yml
 
 stages:
   - test
+  - build
+  - manifest
   - security
   - publish
+  - deploy
 
 variables:
   # Retry the runner's own fetch/download steps in place. This is a distinct
@@ -1089,42 +1103,95 @@ publish:r2:donations-sdk:
   rules:
     - <<: *tag_release
 
-# --- donations-sdk-router Worker -> Cloudflare (serves embed.1stflock.com) ---
-# Deploys the router Worker's REAL code, replacing the Terraform placeholder
-# (cloudflare_workers_script.donations_sdk_router ships a 404 stub with
-# lifecycle.ignore_changes = [content], expecting Wrangler to own the body).
-# Runs AFTER publish:r2 so the freshly-deployed router immediately has a bundle
-# to serve. Reuses the same CLOUDFLARE_API_TOKEN as publish:r2 — it already
-# carries "Workers Scripts Write" (infrastructure/src/cloudflare_tokens.tf,
-# donations_ci_publish). The R2 binding + custom domains stay owned by Terraform
-# (wrangler.toml declares the same binding and NO routes, so there's no drift).
-deploy:worker:donations-sdk-router:
-  stage: publish
-  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:25-alpine
-  needs:
-    - publish:r2:donations-sdk
-  variables:
-    WRANGLER_SEND_METRICS: "false"
+# --- donations-sdk-router -> Kubernetes (embed., payments., sandbox.payments.) ---
+# The router serves the bundles publish:r2 uploads, and the give frame. It runs
+# in the cluster behind CloudFront, as the donations-sdk-router Deployment in
+# flock-prod: built here on every branch push, deployed from main through
+# deploy/prod and Argo CD (deploy/values*.yaml; the ApplicationSet is in
+# pipelines/argocd/clusters/1stflock). It does not deploy on a tag: a release
+# publishes bundles, and the running router serves whichever version
+# latest/v<MAJOR>.txt names. There is no dev deployment -- the router has no
+# dev hostnames, and deploy/values-dev.yaml does not exist, so pin-digest
+# skips it.
+
+.router_branch: &router_branch
+  if: $CI_COMMIT_BRANCH
+
+test:router:
+  stage: test
+  needs: []
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:24-alpine
   before_script:
-    - !reference [.apk-add, before_script]
-    - apk_add git
     - npm install -g pnpm@10
-    # Silences the root .npmrc ${GITLAB_NPM_TOKEN} warning (the router has no
-    # private @1st-flock deps, but pnpm still reads the repo-root .npmrc).
+    # Silences the root .npmrc ${GITLAB_NPM_TOKEN} warning; the router has no
+    # private dependencies.
     - export GITLAB_NPM_TOKEN="${CI_JOB_TOKEN}"
   script:
-    - 'test -n "${CLOUDFLARE_API_TOKEN:-}" || (echo "[deploy:worker] CLOUDFLARE_API_TOKEN is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 80)'
-    - 'test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || (echo "[deploy:worker] CLOUDFLARE_ACCOUNT_ID is unset — see docs/operators/CI-VARIABLES.md" >&2; exit 81)'
     - cd workers/donations-sdk-router
-    # --ignore-workspace: the router is NOT a donations pnpm-workspace member;
-    # without this pnpm walks up to the workspace root and tries to install the
-    # private @1st-flock/* deps (404 — this job has no registry auth). The
-    # router's deps are all public (wrangler + workers-types).
-    - pnpm install --ignore-workspace
-    - pnpm exec wrangler deploy
-    - echo "[deploy:worker] donations-sdk-router deployed for tag ${CI_COMMIT_TAG}"
+    # --ignore-workspace: the router is not a member of the pnpm workspace.
+    - CI=true pnpm install --frozen-lockfile --ignore-workspace
+    - pnpm run typecheck
+    - pnpm test
   rules:
+    - <<: *router_branch
     - <<: *tag_release
+
+ecr-build-router:
+  extends: [.build-ecr]
+  variables:
+    IMAGE_NAME: "flock/donations-sdk-router"
+    DOCKERFILE: "workers/donations-sdk-router/Dockerfile"
+    BUILD_CONTEXT: "workers/donations-sdk-router"
+  rules:
+    - <<: *router_branch
+
+ecr-manifest-router:
+  extends: [.manifest-ecr]
+  needs: ["ecr-build-router: [amd64]", "ecr-build-router: [arm64]"]
+  variables:
+    IMAGE_NAME: "flock/donations-sdk-router"
+  rules:
+    - <<: *router_branch
+
+# Mints the ECR pull credential for the scanner, which has no aws CLI of its
+# own. Short-lived, and no broader than the runner's role.
+ecr-scan-credentials:
+  extends: .aws-auth
+  stage: manifest
+  needs: []
+  script:
+    - |
+      : "${ECR_REGISTRY:?ECR_REGISTRY is required}"
+      echo "CS_REGISTRY_USER=AWS" > ecr-scan.env
+      echo "CS_REGISTRY_PASSWORD=$(aws ecr get-login-password --region "${AWS_REGION:-us-east-1}")" >> ecr-scan.env
+      echo "ECR_REGISTRY_RESOLVED=${ECR_REGISTRY}" >> ecr-scan.env
+  artifacts:
+    reports:
+      dotenv: ecr-scan.env
+  rules:
+    - <<: *router_branch
+
+# The template sets `dependencies: []`, which suppresses the dotenv report too,
+# so the job that emits it is named here explicitly.
+container_scanning:
+  stage: security
+  needs:
+    - ecr-manifest-router
+    - ecr-scan-credentials
+  dependencies:
+    - ecr-scan-credentials
+  before_script:
+    - export CS_IMAGE="${ECR_REGISTRY_RESOLVED}/flock/donations-sdk-router:${CI_COMMIT_SHORT_SHA}"
+    - echo "scanning ${CS_IMAGE}"
+  rules:
+    - <<: *router_branch
+
+pin-digest:
+  extends: [.pin-digest]
+  dependencies: [ecr-manifest-router]
+  variables:
+    DIGEST_UPDATES: |
+      .image.digest IMAGE_DIGEST
 
 # IMPORTANT: this job MUST wait for publish:node:donations-sdk to land
 # before publishing. The wrapper has

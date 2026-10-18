@@ -1,8 +1,11 @@
 /**
- * donations-embed CDN router Worker.
+ * donations-embed CDN router.
  *
  * Serves the donations-embed JS bundle (and its accompanying SRI manifests
- * and SBOMs) at immutable, versioned URLs from `embed.1stflock.com`.
+ * and SBOMs) at immutable, versioned URLs, and the give frame, from
+ * `embed.`, `payments.` and `sandbox.payments.1stflock.com`. A `fetch` handler,
+ * as it was when this ran as a Cloudflare Worker; src/host runs it as an HTTP
+ * service in Kubernetes.
  *
  * URL contract:
  *   /vMAJOR.MINOR.PATCH/donations-embed.js[.map]   → exact-version bundle
@@ -37,8 +40,10 @@ import {
   newNonce,
 } from "./give-frame-policy";
 
+import type { Bundles } from "./host/bundles";
+
 export interface Env {
-  BUNDLES: R2Bucket;
+  BUNDLES: Bundles;
 }
 
 // =============================================================================
@@ -87,8 +92,8 @@ const MAJOR_RE = /^v(\d+)$/;
 // Worker entry
 // =============================================================================
 
-const worker: ExportedHandler<Env> = {
-  async fetch(req, env): Promise<Response> {
+const worker = {
+  async fetch(req: Request, env: Env): Promise<Response> {
     const method = req.method.toUpperCase();
     const url = new URL(req.url);
     const path = url.pathname;

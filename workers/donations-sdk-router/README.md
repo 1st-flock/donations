@@ -1,13 +1,21 @@
 # donations-embed CDN router
 
-Worker that fronts the `donations-embed-cdn` object store and serves the
-@1st-flock/donations-embed JS bundle at immutable, versioned URLs from
-`embed.1stflock.com`.
+Serves the @1st-flock/donations-embed JS bundle at immutable, versioned URLs,
+and the give frame a live-stream player opens for giving, on three hostnames:
 
-The Worker is owned by Terraform (`infrastructure/src/donations_embed_cdn.tf`);
-the source code is uploaded by `wrangler deploy` from the donations-embed
-release pipeline (Plan 9A). Terraform manages the resource lifecycle and the
-R2 binding; Wrangler manages the script bytes.
+| Host | Serves |
+|---|---|
+| `payments.1stflock.com` | the bundle, and the live give frame (`pk_live_` keys) |
+| `sandbox.payments.1stflock.com` | the bundle, and the sandbox give frame (`pk_test_` keys) |
+| `embed.1stflock.com` | the bundle only (the legacy single host) |
+
+It runs in Kubernetes as the `donations-sdk-router` Deployment in `flock-prod`:
+CloudFront, then the internal load balancer (one host rule for all three
+names), then three pods across zones. It reads the bundles from the
+`donations-sdk-cdn` bucket over R2's S3 API, with a credential that can only
+read that bucket, and keeps every immutable object it has served in memory.
+The code is the same `fetch` handler it was as a Cloudflare Worker; `src/host`
+runs it as an HTTP service.
 
 ## URL contract
 
@@ -19,6 +27,9 @@ R2 binding; Wrangler manages the script bytes.
 | `GET /sbom/v1.2.3.json`              | SBOM for `1.2.3`            | `public, max-age=31536000, immutable` |
 | `GET /v1.js`                         | Latest GA in the `1.x` line | `public, max-age=300, s-maxage=300`   |
 | `GET /v1/donations-embed.js`         | Same alias, long form       | `public, max-age=300, s-maxage=300`   |
+| `GET /v1/give`, `GET /v1.2.3/give`   | The give frame (payments hosts only) | `no-store` |
+| `GET /health`                        | The process is up (the kubelet's probes) | `no-store` |
+| `GET /healthz`                       | The v1 alias resolves to a bundle in the bucket (the external check) | `no-store` |
 | Anything else                        | `404 {"error":"not found"}` | `no-store` |
 
 `HEAD` and `OPTIONS` are supported on every route (HEAD for SRI verification by
@@ -32,7 +43,7 @@ That detail belongs in internal logs, not in customer-visible responses.
 
 ## Object store layout
 
-Bucket: `donations-embed-cdn`.
+Bucket: `donations-sdk-cdn`.
 
 ```
 donations-embed/
@@ -55,23 +66,26 @@ donations-embed/
 The `latest/v<MAJOR>.txt` files are the only mutable objects in the bucket.
 Every other path is content-addressed by version and treated as write-once.
 
-## Publishing a new version (manual; until Plan 9A automates this)
+## Publishing a new version
+
+A release tag does this: `publish:r2:donations-sdk` in `.gitlab-ci.yml` uploads
+the four objects and then moves the alias. By hand, for an operator:
 
 ```sh
 # Upload the bundle, sourcemap, SRI manifest, SBOM:
-wrangler r2 object put donations-embed-cdn/donations-embed/v1.2.3/donations-embed.js \
+wrangler r2 object put donations-sdk-cdn/donations-embed/v1.2.3/donations-embed.js \
   --file=./dist/donations-embed.js \
   --content-type='application/javascript'
 
-wrangler r2 object put donations-embed-cdn/donations-embed/v1.2.3/donations-embed.js.map \
+wrangler r2 object put donations-sdk-cdn/donations-embed/v1.2.3/donations-embed.js.map \
   --file=./dist/donations-embed.js.map \
   --content-type='application/json'
 
-wrangler r2 object put donations-embed-cdn/donations-embed/sri/v1.2.3.json \
+wrangler r2 object put donations-sdk-cdn/donations-embed/sri/v1.2.3.json \
   --file=./dist/sri.json \
   --content-type='application/json'
 
-wrangler r2 object put donations-embed-cdn/donations-embed/sbom/v1.2.3.json \
+wrangler r2 object put donations-sdk-cdn/donations-embed/sbom/v1.2.3.json \
   --file=./dist/sbom.json \
   --content-type='application/json'
 ```
@@ -90,19 +104,19 @@ the smoke test above passes, and only when the version has finished its
 canary / rollout window.
 
 ```sh
-echo -n '1.2.3' | wrangler r2 object put donations-embed-cdn/donations-embed/latest/v1.txt \
+echo -n '1.2.3' | wrangler r2 object put donations-sdk-cdn/donations-embed/latest/v1.txt \
   --pipe \
   --content-type='text/plain'
 ```
 
-Edge cache TTL on `/v1.js` is 300 seconds, so the new version is live globally
-within 5 minutes. If you need to roll back, write the previous version string
+The router re-reads the alias every 30 seconds and browsers keep `/v1.js` for
+300, so the new version is live everywhere within about 5 minutes. If you need to roll back, write the previous version string
 back to the same key — there is no separate undo.
 
 ## Rollback
 
 ```sh
-echo -n '1.2.2' | wrangler r2 object put donations-embed-cdn/donations-embed/latest/v1.txt \
+echo -n '1.2.2' | wrangler r2 object put donations-sdk-cdn/donations-embed/latest/v1.txt \
   --pipe \
   --content-type='text/plain'
 ```
@@ -114,28 +128,32 @@ pinned to a specific version are unaffected.
 ## Local development
 
 ```sh
-pnpm install
-pnpm dev          # wrangler dev — local edge with the R2 binding mocked
-pnpm test         # vitest
+CI=true pnpm install --ignore-workspace
+pnpm test         # vitest: the router, the give-frame policy, and the host
 pnpm typecheck    # tsc --noEmit
+pnpm build        # dist/server.mjs, what the image runs
 ```
 
-`pnpm dev` requires logging in with `wrangler login` first. The local R2
-binding is provided by Miniflare (the in-process emulator wrangler bundles).
+To run it against the real bucket, with a read-only credential:
+
+```sh
+R2_ACCOUNT_ID=… R2_BUCKET=donations-sdk-cdn R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… \
+  node dist/server.mjs
+curl -H 'Host: payments.1stflock.com' localhost:8080/v1/give
+```
 
 ## Deploying
 
-```sh
-pnpm deploy
-```
-
-This is what CI runs at the end of the donations-embed release pipeline (Plan
-9A). Terraform must have already created the script resource (otherwise
-wrangler will create one without the R2 binding and the next `terraform apply`
-will reset its bindings).
+A push to `main` builds the image (`flock/donations-sdk-router` in ECR), scans
+it, and pins its digest on `deploy/prod`; Argo CD rolls it out from there
+(`deploy/values*.yaml`, and the ApplicationSet in
+`pipelines/argocd/clusters/1stflock`). There is no dev deployment. A release
+tag does not redeploy the router: it publishes bundles, and the running router
+serves whatever the alias names.
 
 ## Related
 
-- Terraform: [`../../donations_embed_cdn.tf`](../../donations_embed_cdn.tf)
+- Infrastructure: the edge (CloudFront, certificate, load balancer, DNS) in
+  `infrastructure/platform`; the bucket and the read credential in
+  `infrastructure/src`.
 - Design spec: `cms/docs/specs/2026-04-24-donations-embed-design.md` §6.6
-- Future work: Plan 9A — automate publish + promote from CI
