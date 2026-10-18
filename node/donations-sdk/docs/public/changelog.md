@@ -17,6 +17,13 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## Documentation correction — 2026-10-18
+
+The status page these notes announced with v1.0.0
+(status.1stflock.com/donations-embed) never went live, and the links to it are
+removed. Report an outage to [support@1stflock.com](mailto:support@1stflock.com),
+24/7.
+
 ## v1.6.2
 
 ### Fixed
@@ -226,8 +233,6 @@ Initial general-availability release.
 #### Operations
 
 - **12-month deprecation window** for breaking changes. Multi-channel notification (changelog, in-Hub banner, email at announcement / 90 / 30 / 7 days, `Flock-Deprecation` response header).
-- **Status page** at [https://status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed) with subscribable email + RSS.
-- **Sandbox component** on the status page so production status remains uncluttered.
 - **24-hour rotation grace window** for zero-downtime key pair rotations.
 - **Automatic key freezing** on card-testing detection, with a `key.frozen` webhook for in-app notification.
 
@@ -278,5 +283,4 @@ Subsequent releases will follow this format:
 Subscribe to release notifications via:
 
 - The [Operations](./operations#how-you-will-hear-about-deprecations) page (in-Hub banner, email).
-- The status page subscription at [status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed).
 - The `Flock-Deprecation` response header on calls to deprecated endpoints (machine-readable for your own monitoring).
