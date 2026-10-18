@@ -1,6 +1,6 @@
 ---
 title: Operations
-description: Versioning policy, deprecation timeline, rate limits, status page, and key management policy for the Donations Embed.
+description: Versioning policy, deprecation timeline, rate limits, and key management policy for the Donations Embed.
 slug: /donations-embed/operations
 nav_order: 18
 category: donations-embed
@@ -14,7 +14,7 @@ related_pages:
 
 # Operations
 
-Operational policies for the Donations Embed: how we version, how long deprecation windows last, where to check status, what the rate limits are, and how key management works.
+Operational policies for the Donations Embed: how we version, how long deprecation windows last, what the rate limits are, and how key management works.
 
 ## Versioning policy
 
@@ -60,23 +60,6 @@ For security-critical removals (CVE response), we reserve the right to compress 
 4. **API response header** — calls to a deprecated endpoint include `Flock-Deprecation: <removal-date-iso>` so your own monitoring can flag it.
 
 The Hub banner and the API response header are the most important — they tell you specifically which surface in your specific integration is the problem.
-
-## Status page
-
-Real-time status of the Donations Embed is published at:
-
-[https://status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed)
-
-The status page covers:
-
-- API availability per region.
-- Browser embed bundle delivery.
-- Webhook delivery latency.
-- Hub portal availability.
-
-Subscribe via email or RSS to receive incident announcements as they happen. We post a public incident write-up within 5 business days of any major incident (≥ 5 minutes of degraded service).
-
-For real-time alerts during integration testing, subscribe to the **Sandbox** component as well — sandbox incidents are surfaced separately so production status remains uncluttered.
 
 ## Rate limits
 
@@ -191,7 +174,7 @@ For everything else, contact us:
 
 - **Documentation feedback** — open a GitHub issue on the docs repo (link in the footer of any docs page).
 - **Integration questions** — [developers@1stflock.com](mailto:developers@1stflock.com).
-- **Outages or incidents** — [https://status.1stflock.com/donations-embed](https://status.1stflock.com/donations-embed) for live status; [support@1stflock.com](mailto:support@1stflock.com) to report an issue we have not detected yet.
+- **Outages or incidents** — [support@1stflock.com](mailto:support@1stflock.com), 24/7.
 - **Security disclosures** — [security@1stflock.com](mailto:security@1stflock.com). PGP key on the [security page](https://1stflock.com/security).
 - **Compliance and SAQ A questions** — [compliance@1stflock.com](mailto:compliance@1stflock.com).
 
