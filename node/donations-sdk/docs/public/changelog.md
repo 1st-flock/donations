@@ -24,6 +24,13 @@ The status page these notes announced with v1.0.0
 removed. Report an outage to [support@1stflock.com](mailto:support@1stflock.com),
 24/7.
 
+## v1.6.3
+
+### Fixed
+- Give frame: a card donor types their name once. Name on card now starts from
+  the first and last name given on the details step, instead of empty.
+  (@1st-flock/donations 2.5.3.)
+
 ## v1.6.2
 
 ### Fixed
