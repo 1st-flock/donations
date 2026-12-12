@@ -1,0 +1,836 @@
+# donations CI (port of .gitlab-ci.yml; GitLab keeps running until cutover).
+#
+# PUBLIC repository and the source of truth for the customer-facing SDKs:
+#   @1st-flock/donations-embed        (node/donations-sdk, browser web component
+#                                      + the CDN bundle)
+#   @1st-flock/donations-embed-react  (node/donations-sdk-react)
+#   @1st-flock/donations-embed-node   (node/donations-sdk-node)
+#   onefirstflock-donations-embed     (python/donations-embed, PyPI)
+# plus the donations-sdk-router image (workers/donations-sdk-router), which
+# serves the CDN bundles from the cluster.
+#
+# One release tag vX.Y.Z -> one run -> every package publishes:
+#   test      test:node, test:python (only when their tree changed, on PRs and
+#             main pushes; always on a release tag), smoke:e2e:structural,
+#             smoke:e2e:full (every same-repository PR and main push; it
+#             gates), release-gate:smoke (tag), test:r2-publish:dry-run,
+#             test:router.
+#   security  per-package gates (ci/security-gates.sh), release tag only.
+#   publish   npm x3, the CDN bundle to R2, PyPI. Release tag only, and only
+#             while vars.CI_PLATFORM == 'github'.
+#   router    on every branch push: image to ECR (ecr-image.yml), scan
+#             (advisory, as GitLab's template job), pin-digest (main ->
+#             deploy/prod; there is no values-dev.yaml, so develop pins
+#             nothing). pin-digest deploys only while
+#             vars.CI_PLATFORM == 'github'.
+#
+# RUNNERS. Jobs that need nothing from AWS run on vars.DONATIONS_RUNS_ON
+# (default flock-k8s). The jobs that need AWS are the router image build, its
+# scan and pin-digest (Pod Identity, through the shared workflows, always the
+# self-hosted dind classes) and smoke:e2e:full (GitHub OIDC; see the job).
+# Pull requests from forks run nothing here: on GitLab a fork's merge request
+# ran in the fork's own project, never on our runners.
+name: ci
+
+on:
+  push:
+    branches-ignore: ["deploy/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run-full-smoke:
+        description: Run smoke:e2e:full on this ref (GitLab RUN_FULL_SMOKE=1).
+        type: boolean
+        default: false
+      api-branch:
+        description: main-api branch smoke:e2e:full tests against (GitLab API_BRANCH; default its default branch).
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# No workflow-level concurrency: GitLab cancelled only `interruptible` jobs on
+# a new commit, and no job here was interruptible.
+
+env:
+  # The tag, where GitLab scripts read CI_COMMIT_TAG (bump-version-from-tag.sh,
+  # ci/security-gates.sh); empty on a branch.
+  CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+jobs:
+  # ===========================================================================
+  # What this run is, and GitLab's `changes:` rules.
+  # ===========================================================================
+  # GitLab compared a push with the previous push, and a merge request with its
+  # target. Here a push compares with `before`, a PR's merge commit with its
+  # base; a new branch, a dispatch or an unreadable base counts as changed.
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: public.ecr.aws/docker/library/alpine:3.24.4
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.what.outputs.release }}
+      scoped: ${{ steps.what.outputs.scoped }}
+      branch: ${{ steps.what.outputs.branch }}
+      node: ${{ steps.diff.outputs.node }}
+      python: ${{ steps.diff.outputs.python }}
+      smoke: ${{ steps.diff.outputs.smoke }}
+      r2: ${{ steps.diff.outputs.r2 }}
+    steps:
+      - run: apk add --no-cache git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - id: what
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          # .tag_release: vX.Y.Z with an optional SemVer pre-release suffix.
+          release=false
+          if [ "${REF_TYPE}" = tag ] && grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$' <<EOF
+          ${REF_NAME}
+          EOF
+          then release=true; fi
+          # The `changes:`-scoped jobs ran on merge requests and main pushes.
+          scoped=false
+          if [ "${EVENT}" = pull_request ] || { [ "${EVENT}" = push ] && [ "${REF}" = refs/heads/main ]; }; then scoped=true; fi
+          # CI_COMMIT_BRANCH is set: a branch push (or dispatch on a branch), not a PR or a tag.
+          branch=false
+          if [ "${EVENT}" != pull_request ] && [ "${REF_TYPE}" = branch ]; then branch=true; fi
+          { echo "release=${release}"; echo "scoped=${scoped}"; echo "branch=${branch}"; } | tee -a "$GITHUB_OUTPUT"
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          node=true python=true smoke=true r2=true
+          if [ "${EVENT}" != workflow_dispatch ] && [ -n "${BASE}" ] && [ "${BASE}" != 0000000000000000000000000000000000000000 ] \
+             && git fetch -q --depth=1 origin "${BASE}" 2>/dev/null; then
+            node=false python=false smoke=false r2=false
+            for f in $(git diff --name-only "${BASE}" HEAD); do
+              echo "  changed: ${f}"
+              case "${f}" in node/*|package.json|pnpm-workspace.yaml|pnpm-lock.yaml) node=true ;; esac
+              case "${f}" in python/*|cross-sdk-fixtures/*) python=true ;; esac
+              case "${f}" in smoke/*) smoke=true ;; esac
+              case "${f}" in node/donations-sdk/*|package.json|pnpm-workspace.yaml|pnpm-lock.yaml|.gitlab-ci.yml|.github/workflows/ci.yml) r2=true ;; esac
+            done
+          fi
+          { echo "node=${node}"; echo "python=${python}"; echo "smoke=${smoke}"; echo "r2=${r2}"; } | tee -a "$GITHUB_OUTPUT"
+
+  # ===========================================================================
+  # test
+  # ===========================================================================
+  # test:node. Build before typecheck: workspace siblings resolve each other's
+  # types from dist/. Install and run in ONE step, node_modules removed at the
+  # end (the Kubernetes-mode runner copies the workspace around every step).
+  test-node:
+    name: "test:node"
+    needs: changes
+    if: needs.changes.outputs.release == 'true' || (needs.changes.outputs.scoped == 'true' && needs.changes.outputs.node == 'true')
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 30
+    env:
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/pnpm-store
+          key: pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-
+      - name: pnpm install, build, typecheck, lint, test
+        run: |
+          set -eu
+          trap 'rm -rf node_modules node/*/node_modules' EXIT
+          for i in 1 2 3; do apk add --no-cache git python3 make g++ >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set store-dir /tmp/pnpm-store
+          # pnpm ignores a ${VAR} token in the committed .npmrc: user level.
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          pnpm -r build
+          pnpm -r typecheck
+          pnpm -r lint
+          pnpm -r test
+
+  # test:python. The venv lives outside the workspace (the runner refuses the
+  # venv's symlinks when it copies the workspace back out of the job pod).
+  test-python:
+    name: "test:python"
+    needs: changes
+    if: needs.changes.outputs.release == 'true' || (needs.changes.outputs.scoped == 'true' && needs.changes.outputs.python == 'true')
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: public.ecr.aws/docker/library/python:3.13-alpine
+    timeout-minutes: 20
+    env:
+      VIRTUAL_ENV: /opt/venv
+      UV_CACHE_DIR: /tmp/uv-cache
+      PIP_CACHE_DIR: /tmp/pip-cache
+    defaults:
+      run:
+        working-directory: python/donations-embed
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache git bash >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: uv venv, install, ruff, pytest
+        run: |
+          set -eu
+          pip install -q --root-user-action=ignore uv==0.9.15
+          uv venv "${VIRTUAL_ENV}"
+          uv pip install -e ".[dev]"
+          . "${VIRTUAL_ENV}/bin/activate"
+          ruff check src tests
+          pytest -v
+
+  # smoke:e2e:structural. The image carries the browsers for exactly one
+  # Playwright release: keep its tag equal to smoke/package.json's
+  # @playwright/test.
+  smoke-structural:
+    name: "smoke:e2e:structural"
+    needs: changes
+    if: needs.changes.outputs.release == 'true' || (needs.changes.outputs.scoped == 'true' && needs.changes.outputs.smoke == 'true')
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Compile and list the specs; check the seed/teardown scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -rf node_modules' EXIT
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+          npx playwright test --list 2>&1 | tee playwright-list.log
+          grep -q "spec.ts" playwright-list.log || { echo "[smoke] no specs found"; exit 1; }
+          bash -n scripts/seed-test-tenant.sh
+          bash -n scripts/teardown-test-tenant.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smoke-e2e-structural
+          path: |
+            smoke/test-results/
+            smoke/playwright-list.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # smoke:e2e:full: a real $5 sandbox card gift through the embed against a
+  # freshly booted main-api (SMOKE_MODE=local), its webhook, and SDK
+  # reconciliation. It GATES, and its passing commit is what
+  # release-gate:smoke checks a tag against.
+  #
+  # Needs, beyond GitLab:
+  #   - AWS: the sandbox Stax/Plaid secrets in the application account, read
+  #     through role ci-cd/gitlab-ci-ecs-deployer. On GitLab it was assumed
+  #     with GitLab's OIDC token; its trust admits GitLab only, so here the
+  #     job presents GitHub's OIDC token and needs a GitHub statement in that
+  #     trust (subjects repo:1st-flock@368067609/donations@1493374196:...).
+  #     GitHub OIDC works on any runner, so this job does not depend on Pod
+  #     Identity.
+  #   - main-api: cloned from GitHub with the read-only app
+  #     (vars.CI_READER_APP_CLIENT_ID, secrets.CI_READER_PRIVATE_KEY).
+  smoke-full:
+    name: "smoke:e2e:full"
+    needs: changes
+    if: >-
+      needs.changes.result == 'success' && (
+        github.event_name == 'pull_request' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_dispatch' && inputs.run-full-smoke)
+      )
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble # = smoke/package.json @playwright/test
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_DB: main-api-test
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpass
+    timeout-minutes: 45
+    env:
+      SMOKE_MODE: local
+      # Outside the workspace (the runner copies the workspace around every
+      # step, and refuses a venv's symlinks): main-api, its venv, the caches.
+      MAIN_API_REPO: /opt/main-api
+      UV_PROJECT_ENVIRONMENT: /opt/main-api-venv
+      UV_CACHE_DIR: /tmp/uv-cache
+      DB_ENDPOINT: postgres
+      DB_PORT: "5432"
+      DB_NAME: main-api-test
+      DB_USER: testuser
+      DB_PASSWORD: testpass
+      LOCAL_DEV: "true"
+      DEVELOPMENT_ENV: "false"
+      PLAID_ENV: sandbox
+      AWS_REGION: us-east-1
+      STAX_SECRET_ID: stax/credentials-dev
+      PLAID_SECRET_ID: plaid/credentials-dev
+      # The secrets' account; the role name predates this job (see above).
+      SMOKE_ROLE_ARN: arn:aws:iam::571600843334:role/ci-cd/gitlab-ci-ecs-deployer
+      API_BRANCH: ${{ inputs.api-branch || vars.API_BRANCH }}
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - name: System packages
+        run: |
+          for i in 1 2 3; do apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git curl postgresql-client ca-certificates jq unzip >/dev/null && break
+            [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: 1st-flock/workflows/actions/aws-tools@main
+      - name: main-api read token
+        id: main-api-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_READER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_READER_PRIVATE_KEY }}
+          owner: 1st-flock
+          repositories: main-api
+          permission-contents: read
+      - name: Boot main-api, build the embed, run the smoke suite
+        shell: bash
+        env:
+          MAIN_API_TOKEN: ${{ steps.main-api-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          trap 'rm -rf node_modules node/*/node_modules smoke/node_modules' EXIT
+
+          # 1. AWS: GitHub OIDC -> the sandbox-secrets role.
+          tok=$(curl -fsS --retry 3 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+                  "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r '.value')
+          echo "::add-mask::${tok}"
+          creds=$(aws sts assume-role-with-web-identity --role-arn "${SMOKE_ROLE_ARN}" \
+                    --role-session-name "github-donations-${GITHUB_RUN_ID}" \
+                    --web-identity-token "${tok}" --duration-seconds 3600 \
+                    --query Credentials --output json)
+          AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$creds")
+          AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$creds")
+          AWS_SESSION_TOKEN=$(jq -r .SessionToken <<<"$creds")
+          echo "::add-mask::${AWS_SECRET_ACCESS_KEY}"; echo "::add-mask::${AWS_SESSION_TOKEN}"
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+          unset tok creds
+
+          # 2. The processor + Plaid sandbox creds, re-shaped for the orchestrator.
+          echo "[smoke] fetching ${STAX_SECRET_ID} from Secrets Manager"
+          stax_json=$(aws secretsmanager get-secret-value --region "${AWS_REGION}" --secret-id "${STAX_SECRET_ID}" --query SecretString --output text)
+          STAX_PLATFORM_API_KEY=$(jq -r '.platform_api_key' <<<"$stax_json")
+          STAX_PLATFORM_TOKENIZATION_KEY=$(jq -r '.platform_tokenization_key' <<<"$stax_json")
+          echo "[smoke] fetching ${PLAID_SECRET_ID} from Secrets Manager"
+          plaid_json=$(aws secretsmanager get-secret-value --region "${AWS_REGION}" --secret-id "${PLAID_SECRET_ID}" --query SecretString --output text)
+          PLAID_CLIENT_ID=$(jq -r '.client_id' <<<"$plaid_json")
+          PLAID_SECRET=$(jq -r '.secret' <<<"$plaid_json")
+          unset stax_json plaid_json
+          for v in STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET; do
+            if [ -n "${!v}" ] && [ "${!v}" != null ]; then echo "::add-mask::${!v}"; fi
+          done
+          export STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET
+
+          # 3. Every required var landed ("null" from jq counts as missing).
+          #    No partner key: the orchestrator boots main-api without one.
+          missing=""
+          for v in STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET; do
+            val="${!v:-}"; if [ -z "$val" ] || [ "$val" = null ]; then missing="$missing $v"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "[smoke] FAIL: secrets fetch left these vars unset/null:$missing" >&2
+            exit 2
+          fi
+
+          # 4. uv; it fetches the Python main-api's pyproject pins.
+          curl -LsSf https://astral.sh/uv/0.9.15/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+
+          # 5. main-api at API_BRANCH, or its default branch.
+          url="https://x-access-token:${MAIN_API_TOKEN}@github.com/1st-flock/main-api.git"
+          if [ -n "${API_BRANCH:-}" ]; then
+            echo "[smoke] cloning main-api at ${API_BRANCH}"
+            git clone -q --depth=1 --branch "${API_BRANCH}" "$url" "${MAIN_API_REPO}"
+          else
+            echo "[smoke] cloning main-api at its default branch"
+            git clone -q --depth=1 "$url" "${MAIN_API_REPO}"
+          fi
+          git -C "${MAIN_API_REPO}" log -1 --format='[smoke] main-api %H %s'
+
+          # 6. main-api's dependencies, the database, its migrations.
+          (cd "${MAIN_API_REPO}" && uv sync --frozen)
+          until pg_isready -h "${DB_ENDPOINT}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}"; do
+            echo "[smoke] waiting for postgres at ${DB_ENDPOINT}:${DB_PORT}..."; sleep 1
+          done
+          (cd "${MAIN_API_REPO}" && uv run alembic upgrade head)
+
+          # 7. The embed bundle the preview server serves at /embed.js.
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set store-dir /tmp/pnpm-store
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          pnpm --filter @1st-flock/donations-embed build
+          test -f node/donations-sdk/dist/index.iife.global.js
+
+          # 8. The suite. passed-sha is written only when every spec passed;
+          #    release-gate:smoke reads it back from main's latest green run.
+          cd smoke
+          npm install --no-audit --no-fund
+          npx playwright test
+          echo "${GITHUB_SHA}" > passed-sha
+      - name: Collect the orchestrator's outputs
+        if: always()
+        run: |
+          mkdir -p smoke/_run-artifacts
+          cp /tmp/donations-smoke-orchestrator.log smoke/_run-artifacts/ 2>/dev/null || true
+          cp /tmp/donations-smoke-sandbox.json    smoke/_run-artifacts/ 2>/dev/null || true
+          cp /tmp/donations-smoke-sink.jsonl      smoke/_run-artifacts/ 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: smoke-e2e-full
+          path: |
+            smoke/playwright-report/
+            smoke/test-results/
+            smoke/_run-artifacts/
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-passed-sha
+          path: smoke/passed-sha
+          if-no-files-found: error
+          retention-days: 30
+
+  # release-gate:smoke. A tag publishes only a commit whose full smoke passed
+  # on main: main's LATEST SUCCESSFUL run of this workflow (the smoke gates
+  # that run, so a failing smoke is never the one found) must have recorded
+  # the tagged commit in its smoke-passed-sha artifact.
+  release-gate-smoke:
+    name: "release-gate:smoke"
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      actions: read
+    container:
+      image: public.ecr.aws/docker/library/alpine:3.24.4
+    timeout-minutes: 10
+    steps:
+      - name: main's latest green smoke tested this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          for i in 1 2 3; do apk add --no-cache curl jq unzip >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          h="Authorization: Bearer ${GH_TOKEN}"
+          tested=""
+          run=$(curl -fsS --retry 3 -H "$h" "${api}/actions/workflows/ci.yml/runs?branch=${DEFAULT_BRANCH}&event=push&status=success&per_page=1" \
+                | jq -r '.workflow_runs[0].id // empty') || run=""
+          if [ -n "$run" ]; then
+            art=$(curl -fsS --retry 3 -H "$h" "${api}/actions/runs/${run}/artifacts?name=smoke-passed-sha" \
+                  | jq -r '.artifacts[0].archive_download_url // empty') || art=""
+            if [ -n "$art" ] && curl -fsSL --retry 3 -H "$h" -o /tmp/passed.zip "$art"; then
+              tested=$(unzip -p /tmp/passed.zip passed-sha | tr -d '[:space:]') || tested=""
+            fi
+          fi
+          if [ "$tested" != "${GITHUB_SHA}" ]; then
+            echo "Release blocked: ${GITHUB_REF_NAME} is ${GITHUB_SHA}, but the last full smoke that passed on ${DEFAULT_BRANCH} (run ${run:-none}) tested '${tested:-nothing}'."
+            echo "Wait for ${DEFAULT_BRANCH}'s run for this commit to pass, then re-run this job -- or tag the commit it did pass on."
+            exit 1
+          fi
+          echo "smoke:e2e:full passed on ${DEFAULT_BRANCH} (run ${run}) for ${GITHUB_SHA}"
+
+  # test:r2-publish:dry-run. Builds the bundle, its SRI manifest and SBOM, and
+  # checks the files the real publish uploads, without any credential.
+  r2-dry-run:
+    name: "test:r2-publish:dry-run"
+    needs: changes
+    if: needs.changes.outputs.scoped == 'true' && needs.changes.outputs.r2 == 'true'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 20
+    env:
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/pnpm-store
+          key: pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-
+      - name: Build, SRI, SBOM, and the upload candidates
+        shell: sh
+        run: |
+          set -eu
+          trap 'rm -rf node_modules node/*/node_modules' EXIT
+          for i in 1 2 3; do apk add --no-cache bash git python3 make g++ openssl >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set store-dir /tmp/pnpm-store
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          (cd node/donations-sdk && pnpm build && pnpm sri && pnpm sbom)
+          bash ci/r2-dry-run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: r2-upload-dry-run
+          path: ci-artifacts/r2-upload-dry-run/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # test:router: branch pushes and release tags (not PRs, as on GitLab).
+  test-router:
+    name: "test:router"
+    needs: changes
+    if: needs.changes.outputs.branch == 'true' || needs.changes.outputs.release == 'true'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: public.ecr.aws/docker/library/node:24-alpine
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: workers/donations-sdk-router
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: install, typecheck, test
+        env:
+          # The router has no private dependencies; this only satisfies the
+          # root .npmrc's ${NPM_TOKEN}.
+          NPM_TOKEN: unused
+        run: |
+          set -eu
+          trap 'rm -rf node_modules' EXIT
+          npm install -g pnpm@10 >/dev/null
+          # --ignore-workspace: the router is not a member of the pnpm workspace.
+          CI=true pnpm install --frozen-lockfile --ignore-workspace
+          pnpm run typecheck
+          pnpm test
+
+  # ===========================================================================
+  # security -- per-package gates, release tag only
+  # ===========================================================================
+  # .security_node_base + security:node:<package>. gitleaks scans git history:
+  # fetch-depth 20 is the GitLab project's clone depth.
+  security-node:
+    name: "security:node:${{ matrix.package }}"
+    needs: [changes, test-node]
+    if: needs.changes.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [donations-sdk, donations-sdk-react, donations-sdk-node]
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 30
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      OSV_SCANNER_VERSION: "2.4.0"
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache bash git openssl python3 py3-pip curl tar >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 20
+      - name: gitleaks, osv-scanner, version bump, install, build, gates
+        shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          trap 'rm -rf node_modules node/*/node_modules' EXIT
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          case "$(uname -m)" in x86_64) GA=x64; OA=amd64 ;; aarch64|arm64) GA=arm64; OA=arm64 ;; *) echo "unsupported arch $(uname -m)"; exit 1 ;; esac
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks && gitleaks version
+          curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${OA}" \
+            -o /usr/local/bin/osv-scanner && chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
+          # The tag IS the version: written into every manifest before any gate.
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          pnpm -r build
+          bash ci/security-gates.sh "node/${PACKAGE}"
+
+  security-python:
+    name: "security:python:donations-sdk"
+    needs: [changes, test-python]
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: public.ecr.aws/docker/library/python:3.13-alpine
+    timeout-minutes: 30
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      VIRTUAL_ENV: /opt/venv
+      # vuln-scan's `uv run` syncs a project environment from uv.lock. On
+      # GitLab that was python/donations-embed/.venv, separate from the
+      # active one; it stays separate here, but outside the workspace, whose
+      # venv symlinks the runner refuses to copy back. (Pointing it at
+      # /opt/venv would re-sync the audited environment to the lock.)
+      UV_PROJECT_ENVIRONMENT: /opt/project-venv
+      UV_CACHE_DIR: /tmp/uv-cache
+      PIP_CACHE_DIR: /tmp/pip-cache
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache bash git openssl curl tar nodejs npm >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 20
+      - name: gitleaks, version bump, install, gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          case "$(uname -m)" in x86_64) GA=x64 ;; aarch64|arm64) GA=arm64 ;; *) echo "unsupported arch $(uname -m)"; exit 1 ;; esac
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks && gitleaks version
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          pip install -q --root-user-action=ignore uv==0.9.15
+          uv venv "${VIRTUAL_ENV}"
+          (cd python/donations-embed && uv pip install -e ".[dev]")
+          export PATH="${VIRTUAL_ENV}/bin:${PATH}"
+          bash ci/security-gates.sh python/donations-embed
+
+  # ===========================================================================
+  # publish -- release tag only, only while vars.CI_PLATFORM == 'github'
+  # ===========================================================================
+  # npm. GitLab used npm trusted publishing (OIDC). npm accepts trusted
+  # publishing from GitHub-HOSTED runners only (docs.npmjs.com/trusted-publishers),
+  # so on the self-hosted runners npm falls back to the NPM_TOKEN repository
+  # secret. id-token: write lets npm use OIDC where it can (a hosted
+  # DONATIONS_RUNS_ON, with a trusted publisher for this repository and
+  # ci.yml configured on npmjs.com).
+  publish-node:
+    name: "publish:node:${{ matrix.package }}"
+    needs: [changes, security-node, smoke-structural, release-gate-smoke]
+    if: needs.changes.outputs.release == 'true' && vars.CI_PLATFORM == 'github'
+    strategy:
+      fail-fast: false
+      matrix:
+        # donations-sdk-react publishes in publish-node-react, after this one.
+        package: [donations-sdk, donations-sdk-node]
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 20
+    env:
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache bash git >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Bump, install, build, publish to npmjs.org
+        shell: bash
+        env:
+          PACKAGE: ${{ matrix.package }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: &publish-node |
+          set -euo pipefail
+          trap 'rm -rf node_modules node/*/node_modules' EXIT
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          # The peer (donations-sdk) first, so the React wrapper's build finds it.
+          if [ "${PACKAGE}" = donations-sdk-react ]; then (cd node/donations-sdk && pnpm build); fi
+          cd "node/${PACKAGE}"
+          pnpm build
+          # The root .npmrc points the scope at GitHub Packages for installs;
+          # this package's own .npmrc re-maps it to npmjs.org for the publish.
+          # shellcheck disable=SC2016 # npm expands ${NODE_AUTH_TOKEN}, not the shell
+          printf '%s\n' "@1st-flock:registry=https://registry.npmjs.org/" \
+            '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > .npmrc
+          npm publish --access public
+          rm -f .npmrc
+
+  # The wrapper's peerDependency is @1st-flock/donations-embed: it must not be
+  # installable before its peer exists.
+  publish-node-react:
+    name: "publish:node:donations-sdk-react"
+    needs: [changes, security-node, smoke-structural, release-gate-smoke, publish-node]
+    if: needs.changes.outputs.release == 'true' && vars.CI_PLATFORM == 'github'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 20
+    env:
+      NPM_TOKEN: ${{ github.token }}
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache bash git >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Bump, install, build, publish to npmjs.org
+        shell: bash
+        env:
+          PACKAGE: donations-sdk-react
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: *publish-node
+
+  # publish:r2:donations-sdk: the CDN bundle, its map, SRI manifest and SBOM to
+  # the donations-sdk-cdn bucket, then the major alias, LAST.
+  publish-r2:
+    name: "publish:r2:donations-sdk"
+    needs: [changes, security-node, smoke-structural, release-gate-smoke]
+    if: needs.changes.outputs.release == 'true' && vars.CI_PLATFORM == 'github'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: public.ecr.aws/docker/library/node:25-alpine
+    timeout-minutes: 20
+    env:
+      NPM_TOKEN: ${{ github.token }}
+      WRANGLER_SEND_METRICS: "false"
+      R2_BUCKET: donations-sdk-cdn
+      R2_KEY_PREFIX: donations-embed
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache bash git >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Bump, build, upload
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          trap 'rm -rf node_modules node/*/node_modules' EXIT
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "[publish:r2] CLOUDFLARE_API_TOKEN is unset" >&2; exit 80; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "[publish:r2] CLOUDFLARE_ACCOUNT_ID is unset" >&2; exit 81; }
+          echo "[publish:r2] release tag: ${CI_COMMIT_TAG}"
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          npm install -g pnpm@10 >/dev/null
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          (cd node/donations-sdk && pnpm build && pnpm sri && pnpm sbom)
+          npm install -g wrangler@^3 >/dev/null
+          wrangler --version
+          bash ci/r2-publish.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: r2-upload
+          path: ci-artifacts/r2-upload/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  publish-python:
+    name: "publish:python:donations-sdk"
+    needs: [changes, security-python, smoke-structural, release-gate-smoke]
+    if: needs.changes.outputs.release == 'true' && vars.CI_PLATFORM == 'github'
+    runs-on: ${{ vars.DONATIONS_RUNS_ON || 'flock-k8s' }}
+    container:
+      image: public.ecr.aws/docker/library/python:3.13-alpine
+    timeout-minutes: 20
+    env:
+      PIP_CACHE_DIR: /tmp/pip-cache
+    steps:
+      - run: for i in 1 2 3; do apk add --no-cache git bash >/dev/null && break; [ "$i" = 3 ] && exit 1; sleep $((i * 5)); done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Bump, build, upload to PyPI
+        shell: bash
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          python3 -m pip install -q --root-user-action=ignore --upgrade build twine
+          cd python/donations-embed
+          python3 -m build
+          twine upload dist/*
+
+  # ===========================================================================
+  # donations-sdk-router -> Kubernetes, branch pushes only
+  # ===========================================================================
+  # ecr-build-router + ecr-manifest-router.
+  ecr-router:
+    needs: changes
+    if: needs.changes.outputs.branch == 'true'
+    uses: 1st-flock/workflows/.github/workflows/ecr-image.yml@main
+    permissions:
+      contents: read
+      packages: read
+    with:
+      image-name: flock/donations-sdk-router
+      dockerfile: workers/donations-sdk-router/Dockerfile
+      context: workers/donations-sdk-router
+
+  # ecr-scan-credentials + container_scanning: GitLab's template job,
+  # allow_failure and ungated there, so advisory here (enforce: false).
+  security-images:
+    needs: [changes, ecr-router]
+    if: needs.changes.outputs.branch == 'true'
+    uses: ./.github/workflows/security-images.yml
+    with:
+      images: '[{"repository": "flock/donations-sdk-router", "name": "router"}]'
+      enforce: false
+
+  # Last, as on GitLab (the deploy stage waited for every earlier stage).
+  # main -> demo + prod; only values-prod.yaml exists, so prod alone.
+  pin-digest:
+    needs: [changes, test-node, test-python, smoke-structural, smoke-full, r2-dry-run, test-router, ecr-router, security-images]
+    if: ${{ !cancelled() && !failure() && needs.changes.outputs.branch == 'true' }}
+    uses: 1st-flock/workflows/.github/workflows/pin-digest.yml@main
+    permissions:
+      contents: write
+    with:
+      digest-updates: |
+        .image.digest ${{ needs.ecr-router.outputs.digest }} flock/donations-sdk-router
