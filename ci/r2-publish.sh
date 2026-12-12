@@ -22,10 +22,10 @@ VERSION="${CI_COMMIT_TAG#v}"
 echo "[publish:r2] version: ${VERSION}"
 
 # Stage the upload objects with the customer-visible filenames the
-# Worker (infrastructure/src/workers/donations-sdk-router) actually reads:
+# router (the 1st-flock/donations-router repository) actually reads:
 # KEY_PREFIX="donations-embed", bundle filename "donations-embed.js",
 # SRI/SBOM under the "sri/" and "sbom/" subpaths. tsup emits
-# `index.iife.global.js`; we copy (don't rename) to the Worker's name so
+# `index.iife.global.js`; we copy (don't rename) to the router's name so
 # the original artifact stays in place for any downstream consumer.
 MAJOR="${VERSION%%.*}"
 mkdir -p ci-artifacts/r2-upload

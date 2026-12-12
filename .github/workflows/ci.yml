@@ -7,9 +7,9 @@
 #   @1st-flock/donations-embed-react  (node/donations-sdk-react)
 #   @1st-flock/donations-embed-node   (node/donations-sdk-node)
 #   onefirstflock-donations-embed     (python/donations-embed, PyPI)
-# The router that serves the CDN bundles (workers/donations-sdk-router) moved
-# to 1st-flock/donations-router, with its own CI; nothing here builds or
-# deploys it.
+# The router that serves the CDN bundles and the give frame lives in
+# 1st-flock/donations-router (its own CI and deploy); this repository holds no
+# router code.
 #
 # One release tag vX.Y.Z -> one run -> every package publishes:
 #   test      test:node, test:python (only when their tree changed, on PRs and
