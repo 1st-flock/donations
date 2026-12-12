@@ -26,10 +26,14 @@
 #
 # RUNNERS. Jobs that need nothing from AWS run on vars.DONATIONS_RUNS_ON
 # (default flock-k8s). The jobs that need AWS are the router image build, its
-# scan and pin-digest (Pod Identity, through the shared workflows, always the
-# self-hosted dind classes) and smoke:e2e:full (GitHub OIDC; see the job).
+# scan and pin-digest (Pod Identity, always the self-hosted dind classes) and
+# smoke:e2e:full (GitHub OIDC; see the job).
 # Pull requests from forks run nothing here: on GitLab a fork's merge request
 # ran in the fork's own project, never on our runners.
+#
+# ecr-image.yml, pin-digest.yml and .github/actions/aws-tools are VENDORED
+# from 1st-flock/workflows: a public repository cannot use workflows or
+# actions from a private one.
 name: ci
 
 on:
@@ -310,7 +314,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - uses: 1st-flock/workflows/actions/aws-tools@main
+      - uses: ./.github/actions/aws-tools
       - name: main-api read token
         id: main-api-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -804,7 +808,7 @@ jobs:
   ecr-router:
     needs: changes
     if: needs.changes.outputs.branch == 'true'
-    uses: 1st-flock/workflows/.github/workflows/ecr-image.yml@main
+    uses: ./.github/workflows/ecr-image.yml
     permissions:
       contents: read
       packages: read
@@ -828,7 +832,7 @@ jobs:
   pin-digest:
     needs: [changes, test-node, test-python, smoke-structural, smoke-full, r2-dry-run, test-router, ecr-router, security-images]
     if: ${{ !cancelled() && !failure() && needs.changes.outputs.branch == 'true' }}
-    uses: 1st-flock/workflows/.github/workflows/pin-digest.yml@main
+    uses: ./.github/workflows/pin-digest.yml
     permissions:
       contents: write
     with:

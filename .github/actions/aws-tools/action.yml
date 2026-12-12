@@ -1,0 +1,32 @@
+# VENDORED from 1st-flock/workflows@6588605 (actions/aws-tools/action.yml), unchanged except that
+# the aws-tools action is this repository's copy (.github/actions/aws-tools).
+# donations is PUBLIC, and a public repository cannot call workflows or
+# actions in a private one (1st-flock/workflows is private). Re-sync from
+# there, or call it again if either visibility changes.
+name: aws-tools
+description: >
+  Make aws (CLI v2), jq and yq available on a 1st-flock runner. AWS credentials
+  are not configured here: on the self-hosted runners they come from EKS Pod
+  Identity on the job ServiceAccount, already in the environment.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        need() { ! command -v "$1" >/dev/null 2>&1; }
+        SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
+        if need jq || need unzip || need curl; then
+          if command -v apt-get >/dev/null; then $SUDO apt-get update -qq && DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends jq unzip curl ca-certificates >/dev/null
+          elif command -v apk >/dev/null; then $SUDO apk add --no-cache jq unzip curl >/dev/null
+          else echo "::error::no supported package manager for jq/unzip/curl"; exit 1; fi
+        fi
+        case "$(uname -m)" in aarch64|arm64) A=aarch64; Y=arm64 ;; *) A=x86_64; Y=amd64 ;; esac
+        if need aws; then
+          d=$(mktemp -d); curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${A}.zip" -o "$d/a.zip"
+          unzip -q "$d/a.zip" -d "$d" && $SUDO "$d/aws/install" --update >/dev/null && rm -rf "$d"
+        fi
+        if need yq; then
+          $SUDO curl -fsSL "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_${Y}" -o /usr/local/bin/yq && $SUDO chmod +x /usr/local/bin/yq
+        fi
+        aws --version; jq --version; yq --version

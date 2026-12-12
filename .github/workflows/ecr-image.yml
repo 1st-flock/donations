@@ -1,0 +1,239 @@
+# VENDORED from 1st-flock/workflows@6588605 (.github/workflows/ecr-image.yml), unchanged except that
+# the aws-tools action is this repository's copy (.github/actions/aws-tools).
+# donations is PUBLIC, and a public repository cannot call workflows or
+# actions in a private one (1st-flock/workflows is private). Re-sync from
+# there, or call it again if either visibility changes.
+# Build a container image natively per architecture, push it to ECR, join the
+# per-arch images into one multi-arch manifest, and return its digest.
+#
+# Port of the GitLab templates .build-ecr and .manifest-ecr
+# (pipelines/ecr_build_deploy.yml). Tags are unchanged: <sha8>-<arch> per
+# architecture and <sha8> for the manifest, so images built by either CI
+# system are interchangeable during the move.
+#
+# Cross-repository reads during the build (private Go modules, doc clones): pass
+# `read-repositories` and `secrets: reader-app-private-key`; the Dockerfile then
+# mounts BuildKit secret `github_token`.
+#
+# Caller needs `permissions: { contents: read, packages: read }` when the
+# Dockerfile installs @1st-flock packages: the build receives the caller's
+# GITHUB_TOKEN as the BuildKit secret `npm_token` (never written to a layer),
+# for npm.pkg.github.com.
+name: ecr-image
+
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        description: ECR repository, e.g. flock/auth-page
+        type: string
+        required: true
+      dockerfile:
+        type: string
+        default: Dockerfile
+      context:
+        type: string
+        default: .
+      build-args:
+        description: One KEY=VALUE per line, passed as --build-arg.
+        type: string
+        default: ""
+      arches:
+        description: JSON list of architectures to build.
+        type: string
+        default: '["amd64","arm64"]'
+      mirror-registry:
+        description: Optional second ECR registry to copy the manifest into (same digest).
+        type: string
+        default: ""
+      read-repositories:
+        description: >
+          Optional comma-separated repositories in the 1st-flock org the build must
+          read (private Go modules, sparse doc clones). A token from the reader
+          GitHub App, scoped to exactly these repositories with contents:read,
+          is minted inside each build job (a token cannot be passed between
+          jobs) and given to the build as BuildKit secret `github_token`.
+        type: string
+        default: ""
+      artifact-name:
+        description: >
+          Optional artifact from an earlier job of the calling workflow (e.g. a
+          site built outside Docker) to download into the build context before
+          the build, as GitLab jobs received artifacts.
+        type: string
+        default: ""
+      artifact-path:
+        description: Where to put the artifact; defaults to the build context.
+        type: string
+        default: ""
+    secrets:
+      reader-app-private-key:
+        description: Private key of the reader GitHub App (required with read-repositories).
+        required: false
+    outputs:
+      digest:
+        description: sha256 digest of the multi-arch manifest
+        value: ${{ jobs.manifest.outputs.digest }}
+      repository:
+        value: ${{ jobs.manifest.outputs.repository }}
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  AWS_REGION: us-east-1
+  # As on GitLab (pipelines/aws_auth.yml): ECR_REGISTRY_OVERRIDE wins; otherwise
+  # the registry is derived from the account the job authenticated into, and a
+  # stale ECR_REGISTRY variable naming another account is corrected.
+  ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+  ECR_REGISTRY_OVERRIDE: ${{ vars.ECR_REGISTRY_OVERRIDE }}
+  IMAGE_NAME: ${{ inputs.image-name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arches) }}
+    runs-on: flock-k8s-dind-${{ matrix.arch }}
+    concurrency:
+      group: ecr-build-${{ inputs.image-name }}-${{ github.sha }}-${{ matrix.arch }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download ${{ inputs.artifact-name }} into the build context
+        if: inputs.artifact-name != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.artifact-path || inputs.context }}
+      - uses: ./.github/actions/aws-tools
+      - name: Reader token for ${{ inputs.read-repositories }}
+        id: reader
+        if: inputs.read-repositories != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_READER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.reader-app-private-key }}
+          owner: 1st-flock
+          repositories: ${{ inputs.read-repositories }}
+          permission-contents: read
+      - name: Docker daemon and ECR login
+        run: |
+          set -euo pipefail
+          # Pod Identity's credential endpoint occasionally refuses the first call
+          # on a fresh pod ("Could not connect to the endpoint URL ...
+          # /v1/credentials", streaming-controller run 48927918934); retry it.
+          ACCOUNT=""
+          for attempt in 1 2 3 4 5; do
+            ACCOUNT=$(aws sts get-caller-identity --query Account --output text 2>/dev/null) && break
+            echo "AWS credentials not ready (attempt ${attempt}/5)"; sleep $(( attempt * 3 ))
+          done
+          [ -n "${ACCOUNT}" ] || { echo "::error::no AWS credentials from Pod Identity"; exit 1; }
+          ECR_DERIVED="${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          if [ -n "${ECR_REGISTRY_OVERRIDE}" ]; then ECR_REGISTRY="${ECR_REGISTRY_OVERRIDE}"
+          elif [ -z "${ECR_REGISTRY}" ]; then ECR_REGISTRY="${ECR_DERIVED}"
+          elif [ "${ECR_REGISTRY}" != "${ECR_DERIVED}" ]; then
+            echo "::warning::ECR_REGISTRY ${ECR_REGISTRY} is not the authenticated account's registry; using ${ECR_DERIVED}. Fix the stale variable."
+            ECR_REGISTRY="${ECR_DERIVED}"
+          fi
+          echo "ECR_REGISTRY=${ECR_REGISTRY}" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break
+            [ "$i" = 60 ] && { echo "dockerd did not come up within 60s"; docker info; exit 1; }; sleep 1; done
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          docker buildx create --name "b-${GITHUB_RUN_ID}-${{ matrix.arch }}" --driver docker-container \
+            --platform "linux/${{ matrix.arch }}" --driver-opt network=host \
+            --driver-opt env.BUILDKIT_STEP_LOG_MAX_SIZE=50000000 --driver-opt env.BUILDKIT_STEP_LOG_MAX_SPEED=50000000 --use
+          docker buildx inspect --bootstrap >/dev/null
+      - name: Build and push ${{ inputs.image-name }}:<sha8>-${{ matrix.arch }}
+        env:
+          NPM_TOKEN: ${{ github.token }}
+          GITHUB_READ_TOKEN: ${{ steps.reader.outputs.token }}
+          BUILD_ARGS: ${{ inputs.build-args }}
+        run: |
+          set -euo pipefail
+          SHORT="${GITHUB_SHA::8}"
+          REF="${ECR_REGISTRY}/${IMAGE_NAME}:${SHORT}-${{ matrix.arch }}"
+          CACHE="${ECR_REGISTRY}/${IMAGE_NAME}-cache"
+          args=()
+          while IFS= read -r l; do [ -n "$l" ] && args+=(--build-arg "$l"); done <<< "${BUILD_ARGS}"
+          # Only when a reader token was minted; never a build-arg (it would land in the image history).
+          [ -n "${GITHUB_READ_TOKEN}" ] && args+=(--secret "id=github_token,env=GITHUB_READ_TOKEN")
+          docker buildx build \
+            --platform "linux/${{ matrix.arch }}" \
+            --secret id=npm_token,env=NPM_TOKEN \
+            --cache-from "type=registry,ref=${CACHE}:${{ matrix.arch }}" \
+            --cache-to   "type=registry,ref=${CACHE}:${{ matrix.arch }},mode=max,image-manifest=true" \
+            --tag "${REF}" --push \
+            --file "${{ inputs.dockerfile }}" \
+            "${args[@]}" \
+            "${{ inputs.context }}"
+      - if: always()
+        run: docker buildx rm "b-${GITHUB_RUN_ID}-${{ matrix.arch }}" 2>/dev/null || true
+
+  manifest:
+    needs: build
+    runs-on: flock-k8s-dind-arm64
+    concurrency:
+      group: ecr-manifest-${{ inputs.image-name }}-${{ github.sha }}
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.m.outputs.digest }}
+      repository: ${{ inputs.image-name }}
+    steps:
+      # The vendored aws-tools action lives in this repository (see the header).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/aws-tools
+      - id: m
+        env:
+          ARCHES: ${{ join(fromJSON(inputs.arches), ' ') }}
+          MIRROR: ${{ inputs.mirror-registry }}
+        run: |
+          set -euo pipefail
+          # Pod Identity's credential endpoint occasionally refuses the first call
+          # on a fresh pod ("Could not connect to the endpoint URL ...
+          # /v1/credentials", streaming-controller run 48927918934); retry it.
+          ACCOUNT=""
+          for attempt in 1 2 3 4 5; do
+            ACCOUNT=$(aws sts get-caller-identity --query Account --output text 2>/dev/null) && break
+            echo "AWS credentials not ready (attempt ${attempt}/5)"; sleep $(( attempt * 3 ))
+          done
+          [ -n "${ACCOUNT}" ] || { echo "::error::no AWS credentials from Pod Identity"; exit 1; }
+          ECR_DERIVED="${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          if [ -n "${ECR_REGISTRY_OVERRIDE}" ]; then ECR_REGISTRY="${ECR_REGISTRY_OVERRIDE}"
+          elif [ -z "${ECR_REGISTRY}" ]; then ECR_REGISTRY="${ECR_DERIVED}"
+          elif [ "${ECR_REGISTRY}" != "${ECR_DERIVED}" ]; then
+            echo "::warning::ECR_REGISTRY ${ECR_REGISTRY} is not the authenticated account's registry; using ${ECR_DERIVED}. Fix the stale variable."
+            ECR_REGISTRY="${ECR_DERIVED}"
+          fi
+          echo "ECR_REGISTRY=${ECR_REGISTRY}" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          SHORT="${GITHUB_SHA::8}"; TARGET="${ECR_REGISTRY}/${IMAGE_NAME}:${SHORT}"
+          REFS=(); for a in $ARCHES; do REFS+=("${ECR_REGISTRY}/${IMAGE_NAME}:${SHORT}-${a}"); done
+          docker buildx imagetools create --tag "${TARGET}" "${REFS[@]}"
+          DIGEST=""
+          for attempt in 1 2 3 4 5; do
+            DIGEST=$(docker buildx imagetools inspect "${TARGET}" 2>/dev/null | awk '/^Digest:/ { print $2; exit }') || true
+            [ -n "${DIGEST}" ] && break
+            DIGEST=$(aws ecr describe-images --repository-name "${IMAGE_NAME}" --image-ids "imageTag=${SHORT}" \
+                     --query 'imageDetails[0].imageDigest' --output text 2>/dev/null) || true
+            [ "${DIGEST}" = "None" ] && DIGEST=""; [ -n "${DIGEST}" ] && break
+            echo "digest not resolvable yet for ${TARGET} (attempt ${attempt}/5)"; sleep $(( attempt * 3 ))
+          done
+          [ -n "${DIGEST}" ] || { echo "::error::could not resolve the manifest digest for ${TARGET}"; exit 1; }
+          if [ -n "${MIRROR}" ] && [ "${MIRROR}" != "${ECR_REGISTRY}" ]; then
+            aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${MIRROR}"
+            M="${MIRROR}/${IMAGE_NAME}:${SHORT}"
+            docker buildx imagetools create --tag "${M}" "${TARGET}@${DIGEST}"
+            MD=""; for attempt in 1 2 3 4 5; do
+              MD=$(docker buildx imagetools inspect "${M}" 2>/dev/null | awk '/^Digest:/ { print $2; exit }') || true
+              [ -n "${MD}" ] && break; sleep $(( attempt * 3 )); done
+            [ "${MD}" = "${DIGEST}" ] || { echo "::error::mirror digest ${MD:-<empty>} != source ${DIGEST}"; exit 1; }
+          fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "### ${TARGET} → \`${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
