@@ -1,5 +1,10 @@
 packages:
   - "node/*"
+# @1st-flock packages come only from GitHub Packages (.npmrc pins the scope
+# there), whose versions carry the date they were copied from GitLab, not the
+# date they were released; the release-age wait would refuse them for a day.
+minimumReleaseAgeExclude:
+  - "@1st-flock/*"
 allowBuilds:
   '@biomejs/biome': set this to true or false
   '@parcel/watcher': set this to true or false

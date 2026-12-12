@@ -72,12 +72,12 @@ try {
 	);
 
 	// Copy the repo's .npmrc into the temp dir so `npm install` can
-	// resolve the `@1st-flock:` scope against the GitLab Packages
+	// resolve the `@1st-flock:` scope against the GitHub Packages
 	// registry (the workspace ships two private deps —
 	// `@1st-flock/donations` and `@1st-flock/payments`). The .npmrc
-	// uses `${GITLAB_NPM_TOKEN}` envsubst, which propagates through
-	// `process.env` below; CI sets it from `CI_JOB_TOKEN`, devs set
-	// it from a personal access token. Without this copy, the temp
+	// uses `${NPM_TOKEN}` envsubst, which propagates through
+	// `process.env` below; CI sets it from the workflow's GITHUB_TOKEN,
+	// devs set it from a personal access token. Without this copy, the temp
 	// dir falls back to `registry.npmjs.org` and 404s on the private
 	// scope — even though the parent project resolves them fine.
 	const repoNpmrc = path.join(pkgRoot, "..", "..", ".npmrc");

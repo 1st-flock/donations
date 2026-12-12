@@ -46,11 +46,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://gitlab.com/1st-flock/donations"
+Homepage = "https://github.com/1st-flock/donations"
 Documentation = "https://docs.1stflock.com/donations-embed/python"
-Repository = "https://gitlab.com/1st-flock/donations"
-Source = "https://gitlab.com/1st-flock/donations/-/tree/main/python/donations-embed"
-Issues = "https://gitlab.com/1st-flock/donations/-/issues"
+Repository = "https://github.com/1st-flock/donations"
+Source = "https://github.com/1st-flock/donations/tree/main/python/donations-embed"
+Issues = "https://github.com/1st-flock/donations/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/donations_embed"]
