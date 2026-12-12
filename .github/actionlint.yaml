@@ -1,8 +1,0 @@
-# The 1st-flock self-hosted runner scale sets (Actions Runner Controller in the
-# production cluster; pipelines argocd/clusters/1stflock/application-github-runners-*).
-self-hosted-runner:
-  labels:
-    - flock-k8s
-    - flock-k8s-testing
-    - flock-k8s-dind-amd64
-    - flock-k8s-dind-arm64

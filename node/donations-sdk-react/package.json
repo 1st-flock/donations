@@ -66,12 +66,12 @@
 	],
 	"repository": {
 		"type": "git",
-		"url": "https://gitlab.com/1st-flock/donations.git",
+		"url": "https://github.com/1st-flock/donations.git",
 		"directory": "node/donations-embed-react"
 	},
-	"homepage": "https://gitlab.com/1st-flock/donations/-/tree/main/node/donations-embed-react",
+	"homepage": "https://github.com/1st-flock/donations/tree/main/node/donations-embed-react",
 	"bugs": {
-		"url": "https://gitlab.com/1st-flock/donations/-/issues"
+		"url": "https://github.com/1st-flock/donations/issues"
 	},
 	"license": "MIT"
 }
