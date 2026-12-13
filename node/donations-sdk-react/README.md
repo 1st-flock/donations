@@ -187,4 +187,4 @@ MIT — see [LICENSE](./LICENSE).
 
 ## Reporting issues
 
-File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues) with the label `donations-embed-react`.
+File issues at [github.com/1st-flock/donations/issues](https://github.com/1st-flock/donations/issues) with the label `donations-embed-react`.

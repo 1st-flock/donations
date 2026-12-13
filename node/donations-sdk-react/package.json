@@ -67,9 +67,9 @@
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/1st-flock/donations.git",
-		"directory": "node/donations-embed-react"
+		"directory": "node/donations-sdk-react"
 	},
-	"homepage": "https://github.com/1st-flock/donations/tree/main/node/donations-embed-react",
+	"homepage": "https://github.com/1st-flock/donations/tree/main/node/donations-sdk-react",
 	"bugs": {
 		"url": "https://github.com/1st-flock/donations/issues"
 	},

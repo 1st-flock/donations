@@ -18,7 +18,7 @@ related_pages:
 
 Webhooks are how the Donations Embed pushes events to your server when something happens — a donation completes, a refund posts, a recurring schedule cancels, a key pair is automatically frozen by abuse protection. Nine event types, signed with HMAC-SHA256, delivered at-least-once with exponential backoff, and re-playable from the Hub for any failed delivery.
 
-This page covers the event catalog, the signing scheme, the delivery model, and platform-agnostic recipes for verifying and dispatching events. For end-to-end SDK examples in TypeScript / Node, Python, and Go, see [Server SDKs](./server-sdks).
+This page covers the event catalog, the signing scheme, the delivery model, and platform-agnostic recipes for verifying and dispatching events. For end-to-end SDK examples in TypeScript / Node and Python, see [Server SDKs](./server-sdks).
 
 ## Configure your endpoint
 
@@ -296,30 +296,6 @@ except (WebhookSignatureError, WebhookTimestampError, WebhookFormatError):
     raise HTTPException(status_code=401, detail="invalid signature") from None
 ```
 
-```go
-import (
-    "errors"
-    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
-)
-
-// rawBody must be the bytes received over the wire.
-// Pass the signing secret as []byte (not string).
-secret := []byte(os.Getenv("FLOCK_WEBHOOK_SECRET"))
-
-evt, err := donationsembed.VerifyWebhook(rawBody, signatureHeader, secret)
-if err != nil {
-    if errors.Is(err, donationsembed.ErrSignatureMalformed) {
-        http.Error(w, "malformed delivery", http.StatusBadRequest)
-        return
-    }
-    // Always 401 for signature/timestamp failures — never confirm which check failed.
-    // ErrSignatureMismatch + ErrTimestampOutOfRange both land here.
-    http.Error(w, "verification failed", http.StatusUnauthorized)
-    return
-}
-// evt.Type is one of donationsembed.Event*; dispatch with a switch.
-fmt.Println("verified:", evt.Type, evt.ID)
-```
 :::
 
 If you are not using one of the supported SDKs, the verification logic is short enough to implement directly. The same algorithm in pseudocode:
@@ -381,22 +357,6 @@ await store.record_event(event.id)
 # ... your handler
 ```
 
-```go
-processed, err := store.AlreadyProcessed(ctx, evt.ID)
-if err != nil {
-    http.Error(w, "store error", http.StatusInternalServerError)
-    return
-}
-if processed {
-    w.WriteHeader(http.StatusNoContent)
-    return
-}
-if err := store.RecordEvent(ctx, evt.ID); err != nil {
-    http.Error(w, "store error", http.StatusInternalServerError)
-    return
-}
-// ... your handler
-```
 :::
 
 A simple "INSERT IGNORE / ON CONFLICT DO NOTHING" against a unique index on `event_id` is enough — your handler should be a no-op on duplicate inserts.
@@ -462,13 +422,6 @@ async with Client(api_key=os.environ["FLOCK_SECRET_KEY"]) as client:
     print("Queued event id:", result.event_id)
 ```
 
-```go
-result, err := c.TestWebhook(ctx, "donation.completed")
-if err != nil {
-    log.Fatal(err)
-}
-fmt.Println("Queued event id:", result.EventID)
-```
 :::
 
 The synthetic event is signed with your real signing secret so it exercises the full verify-and-dispatch path without making a real donation.

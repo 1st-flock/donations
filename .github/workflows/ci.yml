@@ -1,4 +1,4 @@
-# donations CI (port of .gitlab-ci.yml; GitLab keeps running until cutover).
+# donations CI (GitHub Actions; ported from the GitLab pipeline, retired 2026-12-12).
 #
 # PUBLIC repository, SDK only: the source of truth for the customer-facing
 # SDKs:
@@ -38,11 +38,11 @@ on:
         type: boolean
         default: false
       run-full-smoke:
-        description: Run smoke:e2e:full on this ref (GitLab RUN_FULL_SMOKE=1).
+        description: Run smoke:e2e:full on this ref.
         type: boolean
         default: false
       api-branch:
-        description: main-api branch smoke:e2e:full tests against (GitLab API_BRANCH; default its default branch).
+        description: main-api branch smoke:e2e:full tests against (default: its default branch).
         type: string
         default: ""
 

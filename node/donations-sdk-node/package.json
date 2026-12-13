@@ -57,9 +57,9 @@
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/1st-flock/donations.git",
-		"directory": "node/donations-embed-node"
+		"directory": "node/donations-sdk-node"
 	},
-	"homepage": "https://github.com/1st-flock/donations/tree/main/node/donations-embed-node",
+	"homepage": "https://github.com/1st-flock/donations/tree/main/node/donations-sdk-node",
 	"bugs": {
 		"url": "https://github.com/1st-flock/donations/issues"
 	},
