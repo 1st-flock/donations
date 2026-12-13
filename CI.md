@@ -232,10 +232,14 @@ The operator must set these once in the project's CI/CD settings
 
 | Variable | Source | Used by |
 |---|---|---|
-| `NPM_TOKEN` | npmjs.com → automation token, scope `@1st-flock`, role `Publish` | `publish:node:donations-embed`, `publish:node:donations-embed-react`, `publish:node:donations-embed-node` |
-| `PYPI_TOKEN` | pypi.org → API token. Must be **account-scoped** for the very first publish (PyPI scoped tokens require the project to already exist on the index); after the first publish, can be narrowed to `onefirstflock-donations-embed` scope. | `publish:python:donations-embed` |
 | `CLOUDFLARE_API_TOKEN` | edge-platform dashboard → My Profile → API Tokens → Custom token, scope **Account → Workers R2 Storage → Edit** only. See [`docs/operators/r2-publish-setup.md`](docs/operators/r2-publish-setup.md) for the click-by-click. | `publish:r2:donations-embed` |
 | `CLOUDFLARE_ACCOUNT_ID` | edge-platform dashboard → Workers & Pages → top-right copy button | `publish:r2:donations-embed` |
+
+npm and PyPI need no token: they publish by trusted publishing (OIDC).
+npmjs.com (`@1st-flock/donations-embed`, `-embed-node`, `-embed-react`) and
+pypi.org (`onefirstflock-donations-embed`) each trust repository
+`1st-flock/donations`, workflow `ci.yml`, no environment. A new package
+needs that trusted publisher on its registry before its first release.
 
 The Go publish path requires no token. `publish:go-tag` uses
 `CI_JOB_TOKEN`, which is auto-provisioned per job; no operator setup
