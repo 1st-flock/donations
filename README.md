@@ -203,7 +203,6 @@ python/
   donations-embed/      # onefirstflock-donations-embed     (server Python SDK)
 cross-sdk-fixtures/     # shared fixtures asserting cross-SDK behavioural parity
 smoke/                  # post-publish smoke tests against the published artifacts
-workers/                # the CDN edge router that serves the versioned bundles
 ```
 
 ## Vendor neutrality
@@ -221,4 +220,4 @@ your code never has to.
 
 ## Issues
 
-File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues).
+File issues at [github.com/1st-flock/donations/issues](https://github.com/1st-flock/donations/issues).

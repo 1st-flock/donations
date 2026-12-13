@@ -20,11 +20,11 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "https://gitlab.com/1st-flock/donations.git"
+		"url": "https://github.com/1st-flock/donations.git"
 	},
-	"homepage": "https://gitlab.com/1st-flock/donations",
+	"homepage": "https://github.com/1st-flock/donations",
 	"bugs": {
-		"url": "https://gitlab.com/1st-flock/donations/-/issues"
+		"url": "https://github.com/1st-flock/donations/issues"
 	},
 	"license": "MIT"
 }

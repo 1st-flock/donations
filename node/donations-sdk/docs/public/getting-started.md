@@ -206,11 +206,6 @@ npm install @1st-flock/donations-embed-node
 pip install onefirstflock-donations-embed
 ```
 :::
-:::tab[Go]
-```bash
-go get gitlab.com/1st-flock/donations/go/donations-embed@v1.0.0
-```
-:::
 :::
 
 A minimal "list the most recent donations" call:
@@ -240,32 +235,6 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-    "log"
-    "os"
-
-    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
-)
-
-func main() {
-    c, err := donationsembed.New(os.Getenv("FLOCK_SECRET_KEY"))
-    if err != nil {
-        log.Fatal(err)
-    }
-    page, err := c.ListDonations(context.Background(), &donationsembed.ListDonationsParams{Limit: 25})
-    if err != nil {
-        log.Fatal(err)
-    }
-    for _, d := range page.Donations {
-        fmt.Println(d.ConfirmationID, d.GrossAmountCents)
-    }
-}
-```
 :::
 
 The full server SDK reference — including refunds, recurring schedules, error handling, retries, and webhook verification — is in [Server SDKs](./server-sdks).
@@ -300,7 +269,7 @@ For complete details on key creation, rotation, revocation, and origin allowlist
 ## Next steps
 
 - [Browser Embed reference](./browser-embed) — every attribute, every render mode, every event.
-- [Server SDKs](./server-sdks) — pick TypeScript, Python, or Go.
+- [Server SDKs](./server-sdks) — pick TypeScript or Python.
 - [Webhooks](./webhooks) — receive donation events server-side with signed delivery.
 - [Compliance & Security](./compliance) — SAQ A scope, CSP / SRI guidance, and customer obligations.
 - [Integration Examples](./integration-examples) — step-by-step guides for WordPress, Squarespace, Wix, plain HTML, React, and Next.js.

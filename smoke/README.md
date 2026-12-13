@@ -125,50 +125,23 @@ The first run takes ~3 min (Chromium download). Subsequent runs are ~90s.
 
 ## CI
 
-Two GitLab jobs in `donations/.gitlab-ci.yml`:
+Two jobs in `.github/workflows/ci.yml`:
 
 - **`smoke:e2e:structural`** — fast (~60s). Compiles the spec TypeScript and
   enumerates the test list without driving a real flow. Runs on every release
-  tag (gates `publish:*` jobs via `needs:`) and on MR/main pushes that touch
-  `smoke/**/*`.
+  tag (it gates the publish jobs) and on pull requests and `main` pushes that
+  touch `smoke/**`.
 
 - **`smoke:e2e:full`** — runs in `SMOKE_MODE=local` against a freshly cloned
-  `main-api` (via `CI_JOB_TOKEN`) and a postgres service container. Triggers:
-  every MR + main push + schedule + manual. Currently `allow_failure: true`
-  until one passing main run is observed, then it can be flipped to a hard
-  gate. NOT required for publish.
+  `main-api` (cloned with the read-only CI reader GitHub App's token) and a
+  postgres service container. Runs on every same-repository pull request and
+  `main` push, and on demand (Actions → ci → Run workflow, **Run
+  smoke:e2e:full**, optionally with a `main-api` branch). It gates.
 
-  **One-time operator setup** for `smoke:e2e:full`:
-
-  1. **`AWS_ROLE_ARN` CI/CD variable** — Settings → CI/CD → Variables,
-     add as Masked + Protected. Value:
-     `arn:aws:iam::<account-id>:role/ci-cd/gitlab-ci-ecs-deployer`
-     (the OIDC-trusted role defined in `infrastructure/src/iam.tf`).
-     The job assumes this role via GitLab OIDC, then pulls the
-     `the payment processor/credentials-dev` and `plaid/credentials-dev` secrets from
-     AWS Secrets Manager (defined in `infrastructure/src/secrets.tf`)
-     and re-shapes their JSON keys into the env-var names the
-     orchestrator expects. See `.env.example` for the JSON-key →
-     env-var mapping.
-
-  2. **Infrastructure prerequisite** — the role's inline policy
-     (`gitlab_ci_ecs` in `infrastructure/src/iam.tf`) must additionally
-     grant `secretsmanager:GetSecretValue` and `secretsmanager:DescribeSecret`
-     on the two sandbox secret ARNs. Without that grant the secrets-fetch
-     step 403s. Apply via a separate PR in the infrastructure repo.
-
-  3. **(Optional)** Add a CI/CD schedule. Settings → CI/CD → Schedules →
-     New schedule. Recommended cron: `0 7 * * *` UTC (03:00 ET nightly).
-
-  4. **(After verifying)** Once one full passing run is observed on `main`,
-     drop `allow_failure: true` from `smoke:e2e:full`'s rules to make this
-     a hard gate.
-
-## Cleanup
-
-`scripts/teardown-test-tenant.sh` is idempotent. It SIGTERMs the
-orchestrator and deletes the descriptor file. Specs call it in `afterAll`.
-If a run is killed, manually:
+  Its sandbox credentials are Actions secrets: `SMOKE_STAX_PLATFORM_API_KEY`,
+  `SMOKE_STAX_PLATFORM_TOKENIZATION_KEY`, `SMOKE_PLAID_CLIENT_ID` and
+  `SMOKE_PLAID_SECRET`. Nothing in this job touches AWS. GitHub withholds
+  secrets from forks, so a fork's pull request skips it.
 
 ```bash
 ./scripts/teardown-test-tenant.sh

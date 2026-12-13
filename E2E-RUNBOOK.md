@@ -461,11 +461,9 @@ npx playwright install --with-deps chromium
 npm run smoke
 ```
 
-CI: triggers automatically on every release tag (e.g. `v1.0.0`) and
-blocks the publish jobs. Schedule a nightly run via the GitLab UI:
-**Settings → CI/CD → Schedules → New** with cron `0 7 * * *` (07:00 UTC =
-03:00 ET, well before North-American business hours so failures get a triage
-window).
+CI: runs automatically on every release tag (e.g. `v1.0.0`) and blocks the
+publish jobs. To run it on any ref by hand: Actions → ci → Run workflow, with
+**Run smoke:e2e:full** ticked. There is no nightly schedule.
 
 ---
 

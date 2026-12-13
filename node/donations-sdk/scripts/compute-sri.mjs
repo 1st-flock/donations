@@ -21,9 +21,11 @@
  * constant `<style>` element React renders from the bundle (a library's
  * `jsx("style", { children: "…" })` or `dangerouslySetInnerHTML: { __html:
  * "…" }`). Such an element cannot carry the give frame's nonce, so the CDN
- * router puts these hashes in the give frame's Content-Security-Policy
- * (workers/donations-sdk-router/src/give-frame-policy.ts). They are read from
- * the bundle bytes themselves, so they always match what ships.
+ * router (src/give-frame-policy.ts in the 1st-flock/donations-router
+ * repository) reads them from this manifest at request time and puts them in
+ * the give frame's Content-Security-Policy. They are read from the bundle
+ * bytes themselves, so they always match what ships. The field name and its
+ * `sha256-…` form are that repository's contract: change them together.
  *
  * Why base64 (not hex)?
  *   - The SRI attribute syntax is strictly base64; hex is non-conformant

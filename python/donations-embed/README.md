@@ -19,9 +19,9 @@ The package name on PyPI is `onefirstflock-donations-embed`; the import name is 
 > **v1.0.0 install bug — install from source until v1.0.1 ships.** The published `onefirstflock-donations-embed==1.0.0` wheel on PyPI omits one production module (`donations_embed/models/webhook_test.py`) and raises `ModuleNotFoundError: No module named 'donations_embed.models.webhook_test'` at import time. Until v1.0.1 is published, install from the tagged source:
 >
 > ```bash
-> pip install "git+https://gitlab.com/1st-flock/donations@v1.0.0#subdirectory=python/donations-embed"
+> pip install "git+https://github.com/1st-flock/donations@v1.0.0#subdirectory=python/donations-embed"
 > # or
-> uv add "git+https://gitlab.com/1st-flock/donations@v1.0.0#subdirectory=python/donations-embed"
+> uv add "git+https://github.com/1st-flock/donations@v1.0.0#subdirectory=python/donations-embed"
 > ```
 >
 > The git-source install pulls every file under `src/donations_embed/` and is byte-for-byte identical to what v1.0.1 will publish to PyPI.
@@ -249,4 +249,4 @@ MIT — see [LICENSE](./LICENSE).
 
 ## Reporting issues
 
-File issues at [gitlab.com/1st-flock/donations/-/issues](https://gitlab.com/1st-flock/donations/-/issues) with the label `donations-embed-python`.
+File issues at [github.com/1st-flock/donations/issues](https://github.com/1st-flock/donations/issues) with the label `donations-embed-python`.

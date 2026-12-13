@@ -2,7 +2,7 @@
 //
 //   viewer on the watch page (main-website, vite)               SITE   (default http://localhost:3000)
 //   -> Give -> panel -> give session from main-api              API    (default http://localhost:8000)
-//   -> the give frame (workers/donations-sdk-router, wrangler dev, its real policy enforced)
+//   -> the give frame (the router, from the 1st-flock/donations-router repository, its real policy enforced)
 //                                                               FRAME_ORIGIN (default http://localhost:8787)
 //   -> the processor's sandbox card fields -> a sandbox test card
 //   -> confirm -> main-api charges the sandbox merchant, records the donation, tags it as this stream's gift
@@ -25,8 +25,8 @@
 //     CORS_ALLOWED_ORIGINS=${SITE};
 //   - the live-room Worker (streaming-api repo, workers/streaming-live): npx wrangler dev, logs to ROOM_LOG;
 //   - node stub-streaming-api.mjs (see its header), logging to STUB_LOG;
-//   - this repo's router: wrangler dev --local, with the built bundle, its compute-sri manifest and the
-//     v1 alias put into local R2 (wrangler r2 object put --local);
+//   - the router (1st-flock/donations-router) on FRAME_ORIGIN, serving this repo's built bundle, its
+//     compute-sri manifest and the v1 alias (it reads them from an R2-compatible bucket; see its README);
 //   - main-website: vite --port 3000 with VITE_API_URL=${API}.
 // Env: OUT, PID, CHURCH_ID, PGURL, GIVE_SECRET_FILE, MAIN_API_DIR, PY (main-api's python), STUB_LOG,
 //      ROOM_LOG, PLAYWRIGHT_FROM (a package.json whose node_modules has playwright).

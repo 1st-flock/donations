@@ -465,58 +465,6 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-```go
-package main
-
-import (
-    "context"
-    "log"
-    "os"
-    "time"
-
-    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
-)
-
-func syncRecentDonations(ctx context.Context, c *donationsembed.Client, since time.Time) error {
-    var cursor string
-    for {
-        page, err := c.ListDonations(ctx, &donationsembed.ListDonationsParams{
-            Cursor: cursor,
-            Limit:  200,
-        })
-        if err != nil {
-            return err
-        }
-        for _, d := range page.Donations {
-            if d.CreatedAt.Before(since) {
-                return nil
-            }
-            if err := upsertDonation(ctx, d); err != nil {
-                return err
-            }
-        }
-        if page.NextCursor == nil {
-            return nil
-        }
-        cursor = *page.NextCursor
-    }
-}
-
-func main() {
-    c, err := donationsembed.New(os.Getenv("FLOCK_SECRET_KEY"))
-    if err != nil {
-        log.Fatal(err)
-    }
-    ticker := time.NewTicker(time.Minute)
-    defer ticker.Stop()
-    for range ticker.C {
-        since := time.Now().UTC().Add(-time.Hour)
-        if err := syncRecentDonations(context.Background(), c, since); err != nil {
-            log.Printf("sync error: %v", err)
-        }
-    }
-}
-```
 :::
 
 ### Refund with retry-on-timeout
@@ -570,42 +518,10 @@ async def refund_with_retry(donation_id: str, amount_cents: int):
         raise RuntimeError("retry budget exhausted")
 ```
 
-```go
-package main
-
-import (
-    "context"
-    "errors"
-    "fmt"
-    "time"
-
-    donationsembed "gitlab.com/1st-flock/donations/go/donations-embed"
-)
-
-func refundWithRetry(ctx context.Context, c *donationsembed.Client, donationID string, amountCents int64) (*donationsembed.RefundResponse, error) {
-    key := donationsembed.IdempotencyKey("refund")
-    for attempt := 0; attempt < 5; attempt++ {
-        resp, err := c.RefundDonation(ctx, donationID,
-            &donationsembed.RefundParams{AmountCents: &amountCents},
-            donationsembed.WithIdempotencyKey(key),
-        )
-        if err == nil {
-            return resp, nil
-        }
-        var rl *donationsembed.RateLimitError
-        if errors.As(err, &rl) {
-            time.Sleep(rl.RetryAfter)
-            continue
-        }
-        return nil, err
-    }
-    return nil, fmt.Errorf("retry budget exhausted")
-}
-```
 :::
 
 ## Next steps
 
-- [Server SDKs](./server-sdks) — typed clients in TypeScript / Node, Python, and Go.
+- [Server SDKs](./server-sdks) — typed clients in TypeScript / Node and Python.
 - [Webhooks](./webhooks) — receive donation events server-side.
 - [Operations](./operations) — versioning, deprecation, rate limits.
