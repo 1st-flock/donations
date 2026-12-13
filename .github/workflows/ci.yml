@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       api-branch:
-        description: main-api branch smoke:e2e:full tests against (default: its default branch).
+        description: "main-api branch smoke:e2e:full tests against (default: its default branch)."
         type: string
         default: ""
 
