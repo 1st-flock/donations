@@ -57,10 +57,9 @@ const sbomPkg = {
 stripWorkspace(sbomPkg.dependencies);
 stripWorkspace(sbomPkg.devDependencies);
 
-// The workspace's pnpm overrides pin what the CDN bundle actually contains
-// (pnpm-workspace.yaml holds react and some @radix-ui packages below their
-// latest for bundle size). Carry them into the npm resolve as npm
-// `overrides`, or the SBOM would list versions the bundle does not ship.
+// Any pnpm overrides in pnpm-workspace.yaml pin what the CDN bundle actually
+// contains. Carry them into the npm resolve, or the SBOM would list versions
+// the bundle does not ship. (None are set today; this is a no-op then.)
 // The block is flat `name: version` lines; no YAML library needed.
 const workspaceYaml = await fs.readFile(
 	path.join(pkgRoot, "..", "..", "pnpm-workspace.yaml"),

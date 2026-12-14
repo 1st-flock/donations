@@ -10,21 +10,3 @@ allowBuilds:
   esbuild: true
   # Tailwind's file watcher ships prebuilt binaries; the build is not needed.
   '@parcel/watcher': false
-# Held for the CDN bundle size (node/donations-sdk dist/index.iife.global.js),
-# which must not grow with this upgrade. Each hold is the newest release whose
-# browser code matches what the bundle already shipped:
-#   - react / react-dom: 19.2.6-19.2.9 change only React Server Components,
-#     which the embed does not use; 19.3 adds ViewTransition and other features
-#     the embed does not use, and adds about 29 KB (minified) to the bundle.
-#   - @radix-ui/*: the versions the bundle already ships; the 2026-10/12
-#     releases add about 22 KB (minified).
-# The published manifests keep their open ranges (react ^19.0.0, radix ^2/^1),
-# so npm consumers are not pinned; overrides apply to this workspace only.
-overrides:
-  react: 19.2.9
-  react-dom: 19.2.9
-  '@radix-ui/react-label': 2.1.8
-  '@radix-ui/react-select': 2.2.6
-  '@radix-ui/react-slot': 1.2.4
-  '@radix-ui/react-switch': 1.2.6
-  '@radix-ui/react-tooltip': 1.2.8

@@ -41,8 +41,10 @@ global, and every exported function and type are the same as in v1.6.
   versions of its UI libraries. Icons in the form are now hidden from screen
   readers when they are decorative, so assistive technology reads the labels
   beside them once instead of twice.
-- Browser embed: the CDN bundle (`donations-embed.js`) is about 2 KB larger
-  compressed (+1.3% gzip).
+- Browser embed: the CDN bundle (`donations-embed.js`) now includes React
+  19.3 and current versions of the form's select, switch and tooltip
+  controls. It is about 18 KB larger compressed (+11% gzip); the npm build,
+  which does not include React, stays within 0.3% of its previous size.
 - npm packages: `@1st-flock/donations-embed` now depends on
   `@1st-flock/donations` ^2.6.0 and `@1st-flock/payments` ^2.7.0. The
   supported React versions (18 and 19 for the React wrapper) and Node
