@@ -12,7 +12,7 @@
 		"lint:fix": "pnpm -r lint:fix"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^1.9.4"
+		"@biomejs/biome": "^2.6.11"
 	},
 	"engines": {
 		"node": ">=18.17.0",
@@ -26,5 +26,6 @@
 	"bugs": {
 		"url": "https://github.com/1st-flock/donations/issues"
 	},
-	"license": "MIT"
+	"license": "MIT",
+	"packageManager": "pnpm@12.29.0"
 }

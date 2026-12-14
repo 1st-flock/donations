@@ -16,26 +16,6 @@ export type {
 	RefundRequest,
 	RefundResponse,
 } from "./donations.js";
-
-export type {
-	Recurring,
-	RecurringCancelResponse,
-	RecurringInterval,
-	RecurringListResponse,
-	RecurringStatus,
-} from "./recurring.js";
-
-export type {
-	TestableWebhookEventType,
-	WebhookTestRequest,
-	WebhookTestResponse,
-} from "./webhook-test.js";
-
-export {
-	WEBHOOK_EVENT_TYPES,
-	isWebhookEvent,
-} from "./events.js";
-
 export type {
 	DonationCompletedEvent,
 	DonationCreatedEvent,
@@ -61,3 +41,19 @@ export type {
 	WebhookEvent,
 	WebhookEventType,
 } from "./events.js";
+export {
+	isWebhookEvent,
+	WEBHOOK_EVENT_TYPES,
+} from "./events.js";
+export type {
+	Recurring,
+	RecurringCancelResponse,
+	RecurringInterval,
+	RecurringListResponse,
+	RecurringStatus,
+} from "./recurring.js";
+export type {
+	TestableWebhookEventType,
+	WebhookTestRequest,
+	WebhookTestResponse,
+} from "./webhook-test.js";

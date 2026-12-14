@@ -32,17 +32,17 @@
  */
 
 export { SDK_VERSION as VERSION } from "./_const.js";
+export type { FetchLike, Logger } from "./_http.js";
 export { idempotencyKey } from "./_idempotency.js";
 export {
+	Client,
 	type ClientOptions,
 	type Environment,
 	type IdempotentCallOptions,
 	type ListDonationsParams,
 	type ListRecurringParams,
 	type RefundDonationParams,
-	Client,
 } from "./client.js";
-export type { FetchLike, Logger } from "./_http.js";
 export {
 	ApiError,
 	type ApiErrorInit,
@@ -62,13 +62,8 @@ export {
 	WebhookTimestampError,
 } from "./errors.js";
 export {
-	DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
-	type VerifyWebhookOptions,
-	verifyWebhook,
-} from "./webhooks.js";
-export {
-	WEBHOOK_EVENT_TYPES,
 	isWebhookEvent,
+	WEBHOOK_EVENT_TYPES,
 } from "./models/events.js";
 export type {
 	Donation,
@@ -110,3 +105,8 @@ export type {
 	WebhookTestRequest,
 	WebhookTestResponse,
 } from "./models/index.js";
+export {
+	DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
+	type VerifyWebhookOptions,
+	verifyWebhook,
+} from "./webhooks.js";

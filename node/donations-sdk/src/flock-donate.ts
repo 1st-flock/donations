@@ -31,14 +31,14 @@ import { customElement, property } from "lit/decorators.js";
 import { BackendClient, type EmbedConfig } from "./api/backend-client.js";
 import {
 	type MountedFlow,
-	type ThemeMode,
 	mountDonationFlow,
 	resolveDarkMode,
+	type ThemeMode,
 } from "./react-mount.js";
 import {
-	type EmbedEnvironment,
 	assertKeyMatchesEmbedEnvironment,
 	detectEmbedEnvironment,
+	type EmbedEnvironment,
 } from "./sdk-environment.js";
 import { ensureStylesheetInjected } from "./styles-injector.js";
 

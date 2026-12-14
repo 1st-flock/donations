@@ -30,11 +30,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import {
-	type RenderMode,
-	type ThemeName,
 	openPortal,
 	openScenario,
+	type RenderMode,
 	settle,
+	type ThemeName,
 	waitForAmountStep,
 } from "./helpers.ts";
 

@@ -33,7 +33,7 @@ import {
 import type { TokenizeResult } from "@1st-flock/payments";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
-import { type Root, createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 
 import type {
 	BackendClient,

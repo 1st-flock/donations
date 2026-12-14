@@ -56,6 +56,39 @@ const sbomPkg = {
 };
 stripWorkspace(sbomPkg.dependencies);
 stripWorkspace(sbomPkg.devDependencies);
+
+// The workspace's pnpm overrides pin what the CDN bundle actually contains
+// (pnpm-workspace.yaml holds react and some @radix-ui packages below their
+// latest for bundle size). Carry them into the npm resolve as npm
+// `overrides`, or the SBOM would list versions the bundle does not ship.
+// The block is flat `name: version` lines; no YAML library needed.
+const workspaceYaml = await fs.readFile(
+	path.join(pkgRoot, "..", "..", "pnpm-workspace.yaml"),
+	"utf8",
+);
+const overridesBlock = workspaceYaml.match(/^overrides:\n((?:[ \t]+.*\n?)*)/m);
+if (overridesBlock) {
+	const overrides = {};
+	for (const line of overridesBlock[1].split("\n")) {
+		const m = line.match(/^\s+['"]?([^'":\s]+)['"]?:\s*['"]?([^'"\s#]+)['"]?/);
+		if (m) overrides[m[1]] = m[2];
+	}
+	// npm refuses an override of a direct dependency that differs from its
+	// range, so a direct dependency takes the pinned version itself; anything
+	// else goes into npm `overrides`.
+	for (const [name, version] of Object.entries(overrides)) {
+		if (sbomPkg.dependencies?.[name]) {
+			sbomPkg.dependencies[name] = version;
+		} else {
+			sbomPkg.overrides = { ...(sbomPkg.overrides ?? {}), [name]: version };
+		}
+	}
+	if (Object.keys(overrides).length > 0) {
+		console.log(
+			`SBOM: workspace overrides applied: ${JSON.stringify(overrides)}`,
+		);
+	}
+}
 // Clean up undefined keys for tidy serialization.
 for (const k of Object.keys(sbomPkg)) {
 	if (sbomPkg[k] === undefined) delete sbomPkg[k];

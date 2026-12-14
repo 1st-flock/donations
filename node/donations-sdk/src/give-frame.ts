@@ -34,9 +34,9 @@
 import { ApiError, BackendClient } from "./api/backend-client.js";
 import {
 	type MountedFlow,
-	type ThemeMode,
 	mountDonationFlow,
 	resolveDarkMode,
+	type ThemeMode,
 } from "./react-mount.js";
 import { ensureStylesheetInjected } from "./styles-injector.js";
 

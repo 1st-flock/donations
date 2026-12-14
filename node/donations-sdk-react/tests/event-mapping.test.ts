@@ -5,9 +5,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
-	EVENT_MAPPINGS,
 	attachEventHandlers,
 	detachEventHandlers,
+	EVENT_MAPPINGS,
 } from "../src/event-mapping.js";
 
 function makeElement(): HTMLElement {

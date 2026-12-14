@@ -26,6 +26,7 @@ describe("the inline <style> hashes the give frame's policy allows", () => {
 
 	it("finds nothing in a <style> built at runtime (that one must carry the nonce)", () => {
 		expect(
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: the input is minified bundle text that contains a template literal.
 			inlineStyleHashes('("style",{children:`body{padding-right:${gap}px}`})'),
 		).toEqual([]);
 		expect(inlineStyleHashes("no styles here")).toEqual([]);

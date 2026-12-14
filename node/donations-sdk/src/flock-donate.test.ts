@@ -11,11 +11,11 @@
  * routing, and theming live entirely on the React side now.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EmbedConfig } from "./api/backend-client.js";
-import type { MountOptions, MountedFlow } from "./react-mount.js";
+import type { MountedFlow, MountOptions } from "./react-mount.js";
 
 type FetchSpy = MockInstance<typeof globalThis.fetch>;
 
@@ -86,15 +86,6 @@ function makeEmbedConfig(overrides: Partial<EmbedConfig> = {}): EmbedConfig {
 }
 
 let fetchSpy: FetchSpy;
-
-function mockFetchOk(payload: unknown): void {
-	fetchSpy.mockResolvedValueOnce(
-		new Response(JSON.stringify(payload), {
-			status: 200,
-			headers: { "Content-Type": "application/json" },
-		}),
-	);
-}
 
 function mockFetchError(status: number, body: unknown = {}): void {
 	fetchSpy.mockResolvedValueOnce(
