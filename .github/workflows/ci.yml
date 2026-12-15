@@ -243,10 +243,10 @@ jobs:
   # release-gate:smoke checks a tag against.
   #
   # Differences from GitLab:
-  #   - The sandbox Stax and Plaid credentials are repository secrets
-  #     (SMOKE_*, copied from Secrets Manager stax/credentials-dev and
-  #     plaid/credentials-dev). GitLab read them from Secrets Manager through
-  #     an AWS role; this job has no AWS access at all.
+  #   - The sandbox Stax and Plaid credentials are read at run time from
+  #     Secrets Manager (stax/credentials-dev, plaid/credentials-dev) with
+  #     this job's own OIDC role, flock-gha-donations-smoke, as GitLab read
+  #     them through an AWS role. No copies in GitHub secrets.
   #   - main-api is cloned from GitHub with the read-only app
   #     (vars.CI_READER_APP_CLIENT_ID, secrets.CI_READER_PRIVATE_KEY).
   #   - Not on pull requests from forks: GitHub gives them no secrets.
@@ -261,6 +261,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      id-token: write # the sandbox keys come from Secrets Manager (below)
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble # = smoke/package.json @playwright/test
     services:
@@ -304,14 +305,22 @@ jobs:
           owner: 1st-flock
           repositories: main-api
           permission-contents: read
+      # The processor sandbox keys, read from the Secrets Manager entries they
+      # are kept in (stax/credentials-dev, plaid/credentials-dev) with this
+      # job's own OIDC role -- no copies in GitHub secrets.
+      - name: Sandbox keys from Secrets Manager
+        uses: 1st-flock/workflows/actions/aws-secrets@main
+        with:
+          role-arn: arn:aws:iam::571600843334:role/flock-gha-donations-smoke
+          secrets: |
+            STAX_PLATFORM_API_KEY=stax/credentials-dev#platform_api_key
+            STAX_PLATFORM_TOKENIZATION_KEY=stax/credentials-dev#platform_tokenization_key
+            PLAID_CLIENT_ID=plaid/credentials-dev#client_id
+            PLAID_SECRET=plaid/credentials-dev#secret
       - name: Boot main-api, build the embed, run the smoke suite
         shell: bash
         env:
           MAIN_API_TOKEN: ${{ steps.main-api-token.outputs.token }}
-          STAX_PLATFORM_API_KEY: ${{ secrets.SMOKE_STAX_PLATFORM_API_KEY }}
-          STAX_PLATFORM_TOKENIZATION_KEY: ${{ secrets.SMOKE_STAX_PLATFORM_TOKENIZATION_KEY }}
-          PLAID_CLIENT_ID: ${{ secrets.SMOKE_PLAID_CLIENT_ID }}
-          PLAID_SECRET: ${{ secrets.SMOKE_PLAID_SECRET }}
         run: |
           set -euo pipefail
           trap 'rm -rf node_modules node/*/node_modules smoke/node_modules' EXIT
@@ -320,10 +329,10 @@ jobs:
           #    orchestrator boots main-api without one.
           missing=""
           for v in STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET; do
-            val="${!v:-}"; if [ -z "$val" ] || [ "$val" = null ]; then missing="$missing SMOKE_$v"; fi
+            val="${!v:-}"; if [ -z "$val" ] || [ "$val" = null ]; then missing="$missing $v"; fi
           done
           if [ -n "$missing" ]; then
-            echo "[smoke] FAIL: these repository secrets are unset:$missing" >&2
+            echo "[smoke] FAIL: these sandbox keys are unset:$missing" >&2
             exit 2
           fi
 
@@ -659,6 +668,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      id-token: write # the Cloudflare token comes from Secrets Manager (below)
     container:
       image: public.ecr.aws/docker/library/node:26-alpine
     timeout-minutes: 20
@@ -672,10 +682,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      # Release tags only (the role trusts refs/tags/v* and nothing else).
+      - name: Cloudflare token from Secrets Manager
+        uses: 1st-flock/workflows/actions/aws-secrets@main
+        with:
+          role-arn: arn:aws:iam::571600843334:role/flock-gha-donations-release
+          secrets: CLOUDFLARE_API_TOKEN=flock/github/ci/cloudflare-api-token#api_token
       - name: Bump, build, upload
         shell: bash
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
