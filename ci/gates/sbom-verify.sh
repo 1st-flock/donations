@@ -12,7 +12,7 @@
 # Currently only the @1st-flock/donations-embed browser package ships
 # an SBOM (it's the only one customers fetch from a CDN where supply-
 # chain audit matters most). The other packages can be added later by
-# wiring `pnpm sbom` into their build script + dropping dist/sbom.json.
+# wiring `pnpm run sbom` into their build script + dropping dist/sbom.json.
 #
 # For non-SBOM packages this gate exits 0 with a no-op message.
 # ---------------------------------------------------------------------------

@@ -22,9 +22,9 @@
  */
 
 import {
-	type Ref,
 	createElement,
 	forwardRef,
+	type Ref,
 	useLayoutEffect,
 	useRef,
 } from "react";
@@ -38,10 +38,10 @@ import {
 	propsToAttributes,
 } from "./attribute-mapping.js";
 import {
-	type FlockDonateEventProps,
-	type ListenerRegistry,
 	attachEventHandlers,
 	detachEventHandlers,
+	type FlockDonateEventProps,
+	type ListenerRegistry,
 } from "./event-mapping.js";
 
 // Pull the JSX module augmentation in so consumers automatically get

@@ -6,7 +6,7 @@ packages:
 minimumReleaseAgeExclude:
   - "@1st-flock/*"
 allowBuilds:
-  '@biomejs/biome': set this to true or false
-  '@parcel/watcher': set this to true or false
-  esbuild: set this to true or false
-  libxmljs2: set this to true or false
+  # esbuild's postinstall only verifies its platform binary.
+  esbuild: true
+  # Tailwind's file watcher ships prebuilt binaries; the build is not needed.
+  '@parcel/watcher': false

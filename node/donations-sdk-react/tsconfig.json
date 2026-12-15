@@ -12,6 +12,7 @@
 		"resolveJsonModule": true,
 		"isolatedModules": true,
 		"noEmit": true,
+		"types": ["node"],
 		"declaration": true,
 		"declarationMap": true,
 		"outDir": "./dist",

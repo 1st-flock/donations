@@ -28,26 +28,6 @@
  * module augmentation in `jsx-types.ts`.
  */
 
-export {
-	type FlockDonateAttributeProps,
-	type FlockDonateFrequency,
-	type FlockDonateMode,
-	type FlockDonateSuccessMode,
-	type FlockDonateTheme,
-	ATTRIBUTE_MAPPINGS,
-	propsToAttributes,
-	valueToAttribute,
-} from "./attribute-mapping.js";
-export {
-	type FlockDonateEventProps,
-	type ListenerRegistry,
-	EVENT_MAPPINGS,
-	attachEventHandlers,
-	detachEventHandlers,
-} from "./event-mapping.js";
-export { FlockDonate, type FlockDonateProps } from "./flock-donate.js";
-export type { FlockDonateAttributes } from "./jsx-types.js";
-
 // Re-export the underlying CustomEvent detail types so callers get a
 // single import location for the entire surface.
 export type {
@@ -57,3 +37,22 @@ export type {
 	FlockDonationOpenedDetail,
 	FlockDonationStepDetail,
 } from "@1st-flock/donations-embed";
+export {
+	ATTRIBUTE_MAPPINGS,
+	type FlockDonateAttributeProps,
+	type FlockDonateFrequency,
+	type FlockDonateMode,
+	type FlockDonateSuccessMode,
+	type FlockDonateTheme,
+	propsToAttributes,
+	valueToAttribute,
+} from "./attribute-mapping.js";
+export {
+	attachEventHandlers,
+	detachEventHandlers,
+	EVENT_MAPPINGS,
+	type FlockDonateEventProps,
+	type ListenerRegistry,
+} from "./event-mapping.js";
+export { FlockDonate, type FlockDonateProps } from "./flock-donate.js";
+export type { FlockDonateAttributes } from "./jsx-types.js";

@@ -3,7 +3,7 @@
 # publish:r2 uploads, checks each is present and non-empty, and that the SRI
 # manifest matches the bundle bytes. No credential, no upload.
 #
-# Run from the repository root after `pnpm build && pnpm sri && pnpm sbom` in
+# Run from the repository root after `pnpm build && pnpm sri && pnpm run sbom` in
 # node/donations-sdk. Moved verbatim out of .gitlab-ci.yml so the GitHub
 # workflow runs the same script.
 set -e

@@ -8,12 +8,12 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-	type EmbedEnvironment,
-	LIVE_CDN_SCRIPT_URL,
-	SANDBOX_CDN_SCRIPT_URL,
 	assertKeyMatchesEmbedEnvironment,
 	classifyScriptUrl,
 	detectEmbedEnvironment,
+	type EmbedEnvironment,
+	LIVE_CDN_SCRIPT_URL,
+	SANDBOX_CDN_SCRIPT_URL,
 } from "./sdk-environment";
 
 describe("classifyScriptUrl", () => {

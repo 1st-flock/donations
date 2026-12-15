@@ -20,14 +20,13 @@
 
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { DEFAULT_WEBHOOK_TOLERANCE_SECONDS } from "./_const.js";
 import {
 	WebhookFormatError,
 	WebhookSignatureError,
 	WebhookTimestampError,
 } from "./errors.js";
-import { type WebhookEvent, isWebhookEvent } from "./models/events.js";
-
-import { DEFAULT_WEBHOOK_TOLERANCE_SECONDS } from "./_const.js";
+import { isWebhookEvent, type WebhookEvent } from "./models/events.js";
 
 /** Re-export so callers can import the canonical default tolerance. */
 export { DEFAULT_WEBHOOK_TOLERANCE_SECONDS } from "./_const.js";

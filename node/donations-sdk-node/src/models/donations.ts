@@ -7,11 +7,7 @@
 
 /** Lifecycle state of a donation. Matches OpenAPI `Donation.status`. */
 export type DonationStatus =
-	| "pending"
-	| "completed"
-	| "failed"
-	| "refunded"
-	| "partial_refund";
+	"pending" | "completed" | "failed" | "refunded" | "partial_refund";
 
 /** Payment instrument used for the donation. */
 export type PaymentMethodType = "card" | "ach";

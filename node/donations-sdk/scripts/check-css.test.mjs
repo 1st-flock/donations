@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
 	BUILT_CSS,
-	MIN_BYTES,
-	REQUIRED_CLASSES,
 	checkCss,
 	classSelector,
+	MIN_BYTES,
+	REQUIRED_CLASSES,
 	readLibraries,
 } from "./check-css.mjs";
 

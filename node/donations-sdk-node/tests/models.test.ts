@@ -9,9 +9,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	isWebhookEvent,
 	WEBHOOK_EVENT_TYPES,
 	type WebhookEvent,
-	isWebhookEvent,
 } from "../src/index.js";
 import { ALL_FIXTURES } from "./fixtures/webhook-events.js";
 

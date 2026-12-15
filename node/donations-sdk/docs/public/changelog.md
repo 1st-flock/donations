@@ -24,6 +24,44 @@ The status page these notes announced with v1.0.0
 removed. Report an outage to [support@1stflock.com](mailto:support@1stflock.com),
 24/7.
 
+## v1.7.0 — 2026-12-15
+
+Dependency refresh across the browser embed, the React wrapper, and the
+TypeScript / Node and Python server SDKs. No public API changes: the
+`<flock-donate>` element, its attributes and events, the `FlockDonate`
+global, and every exported function and type are the same as in v1.6.
+
+### Added
+- Python SDK: declared support for Python 3.14 and 3.15 (tested on 3.11 and
+  3.15).
+
+### Changed
+- Browser embed: built on the latest shared donation form
+  (@1st-flock/donations 2.6.0, @1st-flock/payments 2.7.0) and current
+  versions of its UI libraries. Icons in the form are now hidden from screen
+  readers when they are decorative, so assistive technology reads the labels
+  beside them once instead of twice.
+- Browser embed: the CDN bundle (`donations-embed.js`) now includes React
+  19.3 and current versions of the form's select, switch and tooltip
+  controls. It is about 18 KB larger compressed (+11% gzip); the npm build,
+  which does not include React, stays within 0.3% of its previous size.
+- npm packages: `@1st-flock/donations-embed` now depends on
+  `@1st-flock/donations` ^2.6.0 and `@1st-flock/payments` ^2.7.0. The
+  supported React versions (18 and 19 for the React wrapper) and Node
+  versions (18.17 and later) are unchanged.
+
+### Fixed
+- Browser embed: if linking a bank account finishes without the bank
+  connection actually being returned, the form now shows "Bank linking did
+  not complete. Please try again." instead of continuing to a payment that
+  could not go through.
+
+### Deprecated
+- Nothing.
+
+### Breaking
+- Nothing.
+
 ## v1.6.3
 
 ### Fixed

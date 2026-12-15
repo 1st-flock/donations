@@ -3,7 +3,7 @@
 # the SRI manifest and the SBOM for CI_COMMIT_TAG to the donations-sdk-cdn
 # bucket, then promotes the major alias (latest/v<MAJOR>.txt) LAST.
 #
-# Run from the repository root after `pnpm build && pnpm sri && pnpm sbom` in
+# Run from the repository root after `pnpm build && pnpm sri && pnpm run sbom` in
 # node/donations-sdk, with wrangler on PATH and CLOUDFLARE_API_TOKEN,
 # CLOUDFLARE_ACCOUNT_ID, CI_COMMIT_TAG, R2_BUCKET and R2_KEY_PREFIX set.
 # Moved verbatim out of .gitlab-ci.yml so the GitHub workflow runs the same
