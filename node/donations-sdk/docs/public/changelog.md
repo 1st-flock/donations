@@ -24,7 +24,7 @@ The status page these notes announced with v1.0.0
 removed. Report an outage to [support@1stflock.com](mailto:support@1stflock.com),
 24/7.
 
-## Unreleased (planned as v1.7.0)
+## v1.7.0 — 2026-12-15
 
 Dependency refresh across the browser embed, the React wrapper, and the
 TypeScript / Node and Python server SDKs. No public API changes: the
