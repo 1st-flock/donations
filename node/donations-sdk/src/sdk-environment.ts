@@ -46,6 +46,10 @@ export type EmbedEnvironment = "live" | "sandbox" | "unknown";
 export const LIVE_CDN_HOST_PREFIX = "payments.";
 export const SANDBOX_CDN_HOST_PREFIX = "sandbox.payments.";
 
+/** The two published CDN hosts. */
+export const LIVE_CDN_HOST = "payments.1stflock.com";
+export const SANDBOX_CDN_HOST = "sandbox.payments.1stflock.com";
+
 /** Documented script URL for the live CDN. Surfaced in error messages. */
 export const LIVE_CDN_SCRIPT_URL = "https://payments.1stflock.com/v1.js";
 /** Documented script URL for the sandbox CDN. Surfaced in error messages. */
@@ -69,8 +73,10 @@ export function classifyScriptUrl(scriptUrl: string | null): EmbedEnvironment {
 		// will resolve the environment in that case.
 		return "unknown";
 	}
-	if (host.startsWith(SANDBOX_CDN_HOST_PREFIX)) return "sandbox";
-	if (host.startsWith(LIVE_CDN_HOST_PREFIX)) return "live";
+	// The two published CDN hosts exactly: a church's own `payments.*` host
+	// (or any look-alike) is not ours and enforces nothing.
+	if (host === SANDBOX_CDN_HOST) return "sandbox";
+	if (host === LIVE_CDN_HOST) return "live";
 	return "unknown";
 }
 
@@ -102,6 +108,19 @@ export function detectEmbedEnvironment(
 	if (importMetaUrl) {
 		const detected = classifyScriptUrl(importMetaUrl);
 		if (detected !== "unknown") return detected;
+	}
+	// `document.currentScript` is empty for `<script type="module">` (the
+	// documented install), for an async script that has finished, and when
+	// the element is attached after the script ran. The page's script tags
+	// still name the CDN the bundle came from: if they name exactly one of
+	// the two, that is the environment.
+	if (typeof document !== "undefined") {
+		const found = new Set<EmbedEnvironment>();
+		for (const script of Array.from(document.scripts)) {
+			const env = classifyScriptUrl(script.src || null);
+			if (env !== "unknown") found.add(env);
+		}
+		if (found.size === 1) return [...found][0] as EmbedEnvironment;
 	}
 	return "unknown";
 }

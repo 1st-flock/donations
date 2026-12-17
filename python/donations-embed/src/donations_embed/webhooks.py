@@ -52,7 +52,9 @@ DEFAULT_TOLERANCE_SECONDS = 300
 _EVENT_ADAPTER: TypeAdapter[WebhookEvent] = TypeAdapter(WebhookEvent)
 
 
-_TIMESTAMP_RE = re.compile(r"[0-9]+")
+# Bounded: int() refuses strings over 4300 digits with ValueError, and a
+# huge value overflows the float comparison against the clock.
+_TIMESTAMP_RE = re.compile(r"[0-9]{1,15}")
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 
 

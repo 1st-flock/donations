@@ -32,7 +32,10 @@ Fixes to the browser embed and the Python SDK. No API changes.
 - Browser embed: a live key on the sandbox host, or a test key on the live
   host, now stops the form from loading and shows the error in its place, as
   the documentation describes. Previously the mismatch was only logged to the
-  console and the form loaded anyway.
+  console and the form loaded anyway. The host is now recognised however the
+  embed is loaded, including `<script type="module">` and elements added to
+  the page later, and only the two published hosts (`payments.1stflock.com`
+  and `sandbox.payments.1stflock.com`) count.
 - Browser embed: the `min-amount` and `max-amount` attributes now apply. The
   form will not continue with an amount below the minimum or above the
   maximum. A minimum below $1 is treated as $1.
@@ -43,7 +46,8 @@ Fixes to the browser embed and the Python SDK. No API changes.
   empty key.
 - Python SDK: `verify_webhook` raises `WebhookFormatError` for a signature
   digest that is not 64 lower-case hex characters, or a timestamp that is not
-  plain digits, instead of raising `TypeError` on non-ASCII input. It also
+  1 to 15 plain digits, instead of raising `TypeError`, `ValueError` or
+  `OverflowError` on such input. It also
   compares every digest in the header.
 
 ### Changed

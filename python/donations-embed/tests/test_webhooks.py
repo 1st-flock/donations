@@ -358,7 +358,9 @@ def test_verify_webhook_malformed_digest_is_a_format_error(webhook_secret: str, 
         verify_webhook(body, f"t={ts},v1={digest}", webhook_secret)
 
 
-@pytest.mark.parametrize("ts_text", ["+{ts}", " {ts}x", "-{ts}", "{ts}_0", "{ts}.0"])
+@pytest.mark.parametrize(
+    "ts_text", ["+{ts}", " {ts}x", "-{ts}", "{ts}_0", "{ts}.0", "1" * 5000, "9" * 400, "\u0661\u0662\u0663"]
+)
 def test_verify_webhook_timestamp_must_be_plain_digits(webhook_secret: str, ts_text: str) -> None:
     body = encode_event(DONATION_COMPLETED)
     ts = int(time.time())

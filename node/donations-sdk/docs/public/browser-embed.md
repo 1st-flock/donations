@@ -34,7 +34,7 @@ The script is a versioned bundle pinned to v1 of the embed. Future major version
 
 For sandbox / test-mode integrations, load the bundle from `https://sandbox.payments.1stflock.com/v1.js` instead. The two hosts are paired with their respective key environments — `payments.1stflock.com` accepts `pk_live_…` keys; `sandbox.payments.1stflock.com` accepts `pk_test_…` keys. Mixing them refuses to mount: the element shows a clear error in place of the form.
 
-> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the SDK throws with: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
+> **Cross-mismatch enforcement.** If you load the SDK from `payments.1stflock.com` but supply a `pk_test_*` key, the form does not load and the element shows: `Live SDK cannot use test keys. Load https://sandbox.payments.1stflock.com/v1.js instead.` Same in reverse for `sandbox.payments.1stflock.com` + `pk_live_*`.
 :::
 
 :::tab[npm]
