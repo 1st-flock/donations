@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 
 from pydantic import TypeAdapter
@@ -51,6 +52,10 @@ DEFAULT_TOLERANCE_SECONDS = 300
 _EVENT_ADAPTER: TypeAdapter[WebhookEvent] = TypeAdapter(WebhookEvent)
 
 
+_TIMESTAMP_RE = re.compile(r"[0-9]+")
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+
+
 def _parse_signature_header(header: str) -> tuple[int, list[str]]:
     """Parse ``t=<ts>,v1=<hex>[,v1=<hex>]`` into ``(ts, [hex, ...])``.
 
@@ -68,14 +73,24 @@ def _parse_signature_header(header: str) -> tuple[int, list[str]]:
     for raw in header.split(","):
         part = raw.strip()
         if part.startswith("t="):
-            try:
-                timestamp = int(part.removeprefix("t="))
-            except ValueError as exc:
+            ts_raw = part.removeprefix("t=")
+            # Digits only, as the Node SDK requires: int() would also take
+            # "+5", " 5" or "5_0", none of which the platform emits.
+            if not _TIMESTAMP_RE.fullmatch(ts_raw):
                 raise WebhookFormatError(
                     f"timestamp segment in Flock-Signature is not an integer: {part!r}"
-                ) from exc
+                )
+            timestamp = int(ts_raw)
         elif part.startswith("v1="):
-            digests.append(part.removeprefix("v1="))
+            digest = part.removeprefix("v1=")
+            # Lower-case hex of the right length only, so the comparison below
+            # only ever sees ASCII (hmac.compare_digest raises TypeError on
+            # non-ASCII str) and a malformed header is reported as one.
+            if not _DIGEST_RE.fullmatch(digest):
+                raise WebhookFormatError(
+                    f"v1 signature segment is not a 64-char hex digest: {part!r}"
+                )
+            digests.append(digest)
         # Unknown segments (e.g. future ``v2=``) are intentionally ignored.
 
     if timestamp is None:
@@ -132,6 +147,10 @@ def verify_webhook(
             secret. The body may have been tampered with, the secret may
             be wrong, or the request did not originate from 1st Flock.
     """
+    if not isinstance(secret, str) or not secret:
+        # An empty key makes the HMAC something anyone can compute.
+        raise WebhookFormatError("secret must be a non-empty string")
+
     timestamp, digests = _parse_signature_header(signature)
 
     current = now if now is not None else time.time()
@@ -142,7 +161,13 @@ def verify_webhook(
         )
 
     expected = _compute_expected(secret, timestamp, body)
-    if not any(hmac.compare_digest(expected, d) for d in digests):
+    # Compare every digest, match or not, so the time taken does not say
+    # which one matched.
+    matched = False
+    for d in digests:
+        if hmac.compare_digest(expected, d):
+            matched = True
+    if not matched:
         raise WebhookSignatureError("webhook signature did not match — wrong secret or tampered body")
 
     # Decode the body only after the signature passes — never feed

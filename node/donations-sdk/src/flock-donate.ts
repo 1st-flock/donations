@@ -355,6 +355,16 @@ export class FlockDonate extends ReactiveElement {
 		if (changed.has("theme") && this._mounted) {
 			this._mounted.update({ isDark: resolveDarkMode(this.theme) });
 		}
+		// Amount bounds change ⇒ push to the React tree.
+		if (
+			(changed.has("minAmount") || changed.has("maxAmount")) &&
+			this._mounted
+		) {
+			this._mounted.update({
+				minAmount: this.minAmount,
+				maxAmount: this.maxAmount,
+			});
+		}
 		// Brand color change ⇒ push to the React tree.
 		if (changed.has("themeColor") && this._mounted) {
 			this._mounted.update({ brandColorOverride: this.themeColor ?? null });
@@ -386,10 +396,20 @@ export class FlockDonate extends ReactiveElement {
 			);
 			return;
 		}
+		const mismatch = this._keyEnvironmentMismatch();
+		if (mismatch) console.error(mismatch);
+	}
+
+	/** The key/host mismatch message, or null when they are paired. */
+	private _keyEnvironmentMismatch(): string | null {
 		try {
-			assertKeyMatchesEmbedEnvironment(this._sdkEnvironment, key);
+			assertKeyMatchesEmbedEnvironment(
+				this._sdkEnvironment,
+				this.publishableKey,
+			);
+			return null;
 		} catch (err) {
-			console.error(err instanceof Error ? err.message : String(err));
+			return err instanceof Error ? err.message : String(err);
 		}
 	}
 
@@ -409,6 +429,14 @@ export class FlockDonate extends ReactiveElement {
 
 	private _initBackendAndMount(): void {
 		if (!isValidPublishableKey(this.publishableKey)) return;
+		// A live key on the sandbox host, or a test key on the live host, is
+		// refused: the form does not mount, so a mismatched copy-paste never
+		// runs in the wrong environment.
+		const mismatch = this._keyEnvironmentMismatch();
+		if (mismatch) {
+			this._renderErrorPlaceholder(mismatch);
+			return;
+		}
 		const baseUrl = this._resolveApiBaseUrl();
 		const initFor = `${this.publishableKey} ${baseUrl}`;
 		// Coalesce concurrent init runs for the same key and host (e.g. an
@@ -483,6 +511,8 @@ export class FlockDonate extends ReactiveElement {
 			// fund-id list is a future enhancement.
 			disableFundPicker: this.funds === "",
 			initialAmount: this._resolveInitialAmount(),
+			minAmount: this.minAmount,
+			maxAmount: this.maxAmount,
 		});
 	}
 

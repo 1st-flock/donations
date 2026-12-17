@@ -24,6 +24,33 @@ The status page these notes announced with v1.0.0
 removed. Report an outage to [support@1stflock.com](mailto:support@1stflock.com),
 24/7.
 
+## v1.7.1 — 2026-12-16
+
+Fixes to the browser embed and the Python SDK. No API changes.
+
+### Fixed
+- Browser embed: a live key on the sandbox host, or a test key on the live
+  host, now stops the form from loading and shows the error in its place, as
+  the documentation describes. Previously the mismatch was only logged to the
+  console and the form loaded anyway.
+- Browser embed: the `min-amount` and `max-amount` attributes now apply. The
+  form will not continue with an amount below the minimum or above the
+  maximum. A minimum below $1 is treated as $1.
+- Browser embed: when the card processor rejects card details, the console
+  message now names only the fields of the rejection, not their values.
+- Python SDK: `verify_webhook` raises `WebhookFormatError` for an empty
+  secret, as the Node SDK does. It no longer accepts a signature made with an
+  empty key.
+- Python SDK: `verify_webhook` raises `WebhookFormatError` for a signature
+  digest that is not 64 lower-case hex characters, or a timestamp that is not
+  plain digits, instead of raising `TypeError` on non-ASCII input. It also
+  compares every digest in the header.
+
+### Changed
+- Browser embed: corrected a source comment that described a message-origin
+  check the embed does not need. Card numbers are entered only in the card
+  processor's own frames and the embed receives no messages from them.
+
 ## v1.7.0 — 2026-12-15
 
 Dependency refresh across the browser embed, the React wrapper, and the
