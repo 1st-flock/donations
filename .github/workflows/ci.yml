@@ -528,11 +528,23 @@ jobs:
           set -euo pipefail
           trap 'rm -rf node_modules node/*/node_modules' EXIT
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-          case "$(uname -m)" in x86_64) GA=x64; OA=amd64 ;; aarch64|arm64) GA=arm64; OA=arm64 ;; *) echo "unsupported arch $(uname -m)"; exit 1 ;; esac
-          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz" \
-            | tar -xz -C /usr/local/bin gitleaks && gitleaks version
-          curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${OA}" \
-            -o /usr/local/bin/osv-scanner && chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
+          # Scanner binaries are checked against the sha256 each release publishes
+          # (pinned here, never fetched alongside the download) before they run.
+          case "$(uname -m)" in
+            x86_64) GA=x64; OA=amd64
+              GL_SHA=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+              OSV_SHA=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 ;;
+            aarch64|arm64) GA=arm64; OA=arm64
+              GL_SHA=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+              OSV_SHA=983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz"
+          echo "${GL_SHA}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && gitleaks version
+          curl -fsSL -o /usr/local/bin/osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${OA}"
+          echo "${OSV_SHA}  /usr/local/bin/osv-scanner" | sha256sum -c -
+          chmod +x /usr/local/bin/osv-scanner && osv-scanner --version
           # The tag IS the version: written into every manifest before any gate.
           bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
           npm install -g "pnpm@$(node -p 'require("./package.json").packageManager.slice(5)')" >/dev/null
@@ -570,9 +582,14 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-          case "$(uname -m)" in x86_64) GA=x64 ;; aarch64|arm64) GA=arm64 ;; *) echo "unsupported arch $(uname -m)"; exit 1 ;; esac
-          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz" \
-            | tar -xz -C /usr/local/bin gitleaks && gitleaks version
+          case "$(uname -m)" in
+            x86_64) GA=x64; GL_SHA=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+            aarch64|arm64) GA=arm64; GL_SHA=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz"
+          echo "${GL_SHA}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks && gitleaks version
           bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
           pip install -q --root-user-action=ignore uv==0.13.15
           uv venv "${VIRTUAL_ENV}"
