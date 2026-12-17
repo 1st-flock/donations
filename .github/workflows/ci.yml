@@ -691,6 +691,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      # Bump, install and build with NO Cloudflare credential and no AWS
+      # identity in the step: the account-wide token used to be in the
+      # environment of pnpm install, the build and the global wrangler
+      # install. 1st-flock/workflows cloudflare-token-scope.yml enforces it.
+      - name: Bump, install, build (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "[publish:r2] release tag: ${CI_COMMIT_TAG}"
+          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
+          npm install -g "pnpm@$(node -p 'require("./package.json").packageManager.slice(5)')" >/dev/null
+          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
+          pnpm install --frozen-lockfile
+          (cd node/donations-sdk && pnpm build && pnpm sri && pnpm run sbom)
+          npm install -g --ignore-scripts wrangler@3.114.17 >/dev/null
       # Release tags only (the role trusts refs/tags/v* and nothing else).
       # AWS's public actions for the same reason as the smoke job: a
       # GitHub-hosted runner. The CLOUDFLARE prefix on {api_token} gives
@@ -705,24 +720,23 @@ jobs:
         with:
           secret-ids: CLOUDFLARE, flock/github/ci/cloudflare-api-token
           parse-json-secrets: true
-      - name: Bump, build, upload
+      # The upload is ci/r2-publish.sh: wrangler r2 object put, nothing else.
+      - name: Upload to R2 (wrangler)
         shell: bash
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          trap 'rm -rf node_modules node/*/node_modules' EXIT
           test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "[publish:r2] CLOUDFLARE_API_TOKEN is unset" >&2; exit 80; }
           test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "[publish:r2] CLOUDFLARE_ACCOUNT_ID is unset" >&2; exit 81; }
-          echo "[publish:r2] release tag: ${CI_COMMIT_TAG}"
-          bash scripts/bump-version-from-tag.sh "${CI_COMMIT_TAG#v}"
-          npm install -g "pnpm@$(node -p 'require("./package.json").packageManager.slice(5)')" >/dev/null
-          pnpm config set "//npm.pkg.github.com/:_authToken" "${NPM_TOKEN}"
-          pnpm install --frozen-lockfile
-          (cd node/donations-sdk && pnpm build && pnpm sri && pnpm run sbom)
-          npm install -g wrangler@^3 >/dev/null
           wrangler --version
           bash ci/r2-publish.sh
+          # Nothing after this needs the token.
+          echo "CLOUDFLARE_API_TOKEN=" >> "$GITHUB_ENV"
+      - name: Remove dependencies
+        if: always()
+        shell: bash
+        run: rm -rf node_modules node/*/node_modules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
