@@ -220,3 +220,51 @@ describe("assertKeyMatchesEmbedEnvironment", () => {
 		).toThrow(/payments\.1stflock\.com\/v1\.js/);
 	});
 });
+
+describe("detectEmbedEnvironment — script tags when currentScript is empty", () => {
+	const added: HTMLScriptElement[] = [];
+	function addScript(src: string, type?: string): void {
+		const el = document.createElement("script");
+		if (type) el.type = type;
+		// Not executed by the test DOM; only its src attribute is read.
+		el.setAttribute("src", src);
+		document.head.appendChild(el);
+		added.push(el);
+	}
+	afterEach(() => {
+		for (const el of added.splice(0)) el.remove();
+	});
+
+	it("finds the live CDN from a type=module script tag", () => {
+		addScript("https://payments.1stflock.com/v1.js", "module");
+		expect(detectEmbedEnvironment()).toBe("live");
+	});
+
+	it("finds the sandbox CDN from a classic script tag", () => {
+		addScript("https://sandbox.payments.1stflock.com/v1.js");
+		expect(detectEmbedEnvironment()).toBe("sandbox");
+	});
+
+	it("is unknown when the page names both CDNs", () => {
+		addScript("https://payments.1stflock.com/v1.js");
+		addScript("https://sandbox.payments.1stflock.com/v1.js");
+		expect(detectEmbedEnvironment()).toBe("unknown");
+	});
+
+	it("ignores other hosts that merely start with payments.", () => {
+		addScript("https://payments.mychurch.org/v1.js");
+		addScript("https://payments.1stflock.com.evil.example/v1.js");
+		expect(detectEmbedEnvironment()).toBe("unknown");
+	});
+});
+
+describe("classifyScriptUrl — exact hosts", () => {
+	it.each([
+		["https://payments.mychurch.org/v1.js", "unknown"],
+		["https://sandbox.payments.example.com/v1.js", "unknown"],
+		["https://payments.1stflock.com.evil.example/v1.js", "unknown"],
+		["https://PAYMENTS.1stflock.com/v1.js", "live"],
+	])("%s -> %s", (url, env) => {
+		expect(classifyScriptUrl(url)).toBe(env);
+	});
+});

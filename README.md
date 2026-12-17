@@ -50,9 +50,9 @@ swap in your `pk_live_…` key.
 ```
 
 The host and the key prefix are paired, and the SDK enforces it: loading the **live**
-host with a `pk_test_…` key (or the **sandbox** host with a `pk_live_…` key) throws on
-mount with a clear message, so a mismatched copy-paste can never quietly run in the
-wrong environment.
+host with a `pk_test_…` key (or the **sandbox** host with a `pk_live_…` key) refuses to
+mount: the element shows the error in place of the form and logs it to the console, so a
+mismatched copy-paste can never quietly run in the wrong environment.
 
 ### 2. Bundler / TypeScript
 
@@ -144,7 +144,7 @@ Environment is chosen by the **host you load from**, and the key prefix must mat
 | Live | `https://payments.1stflock.com/v1.js` | `pk_live_…` |
 
 Sandbox routes to a test cluster — simulated cards and ACH, real webhook deliveries,
-gifts badged **TEST** and kept out of the production ledger. The SDK throws on mount if
+gifts badged **TEST** and kept out of the production ledger. The SDK refuses to mount if
 the host and key prefix don't match, so you can't accidentally run test keys in production
 or vice-versa.
 
