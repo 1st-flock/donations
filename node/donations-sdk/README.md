@@ -32,7 +32,7 @@ The fastest path to a working donor flow — no build step, no bundler.
 
 Open the page, walk the donor flow, and pay with sandbox card `4111 1111 1111 1111`, exp `10/29`, CVV `123`. You'll see a success screen with a confirmation ID like `don_8a1b9c4d`. The donation appears in your 1st Flock hub within seconds, marked with a **TEST** badge — no real money moved.
 
-When you go live, swap the script src to `https://payments.1stflock.com/v1.js` and your `pk_test_…` key for a `pk_live_…` key. The SDK enforces the pairing — loading the live host with a `pk_test_…` key (or vice versa) throws on mount.
+When you go live, swap the script src to `https://payments.1stflock.com/v1.js` and your `pk_test_…` key for a `pk_live_…` key. The SDK enforces the pairing — loading the live host with a `pk_test_…` key (or vice versa) refuses to mount: the element shows the error in place of the form.
 
 ### Bundler (TypeScript / framework)
 

@@ -441,6 +441,14 @@ export interface MountOptions {
 	 */
 	initialAmount?: number;
 	/**
+	 * The `min-amount` / `max-amount` attributes, in dollars. The form will
+	 * not proceed below the minimum or above the maximum. A minimum under $1
+	 * (the platform floor) is raised to $1; a maximum that is not above the
+	 * minimum is ignored.
+	 */
+	minAmount?: number | null;
+	maxAmount?: number | null;
+	/**
 	 * `card` (default): the form on a card with the church's logo and name,
 	 * for a church's own page. `panel`: the give frame inside the live-stream
 	 * player -- the form edge to edge in the player's panel, the church's
@@ -518,6 +526,21 @@ export interface MountedFlow {
  * One QueryClient per mount — keeps cache isolated so multiple
  * `<flock-donate>` instances on the same page don't share state.
  */
+/**
+ * The amount bounds the form enforces, from the element's attributes.
+ * Never below the $1 platform floor; a maximum must exceed the minimum.
+ */
+export function amountLimits(
+	min: number | null | undefined,
+	max: number | null | undefined,
+): { min: number; max: number | null } {
+	const lo =
+		typeof min === "number" && Number.isFinite(min) && min > 1 ? min : 1;
+	const hi =
+		typeof max === "number" && Number.isFinite(max) && max > lo ? max : null;
+	return { min: lo, max: hi };
+}
+
 export function mountDonationFlow(opts: MountOptions): MountedFlow {
 	let current: MountOptions = opts;
 	const sessionRef: { id: string | null } = { id: null };
@@ -537,6 +560,9 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 		if (current.disableFundPicker) {
 			pageInfo.funds = [];
 		}
+		const limits = amountLimits(current.minAmount, current.maxAmount);
+		pageInfo.minimum_donation = limits.min;
+		pageInfo.maximum_donation = limits.max;
 		const wrapperClass = `flock-donate-root${current.isDark ? " dark" : ""}`;
 		// Brand color resolution order:
 		//   1. Customer-supplied `theme-color` attribute on <flock-donate>

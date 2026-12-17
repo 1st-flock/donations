@@ -305,6 +305,32 @@ describe("<flock-donate> — attribute parsing", () => {
 // publishable-key validation
 // ---------------------------------------------------------------------------
 
+describe("<flock-donate> — amount bounds reach the form", () => {
+	it("passes min-amount and max-amount to the mounted form", async () => {
+		await mount({
+			"publishable-key": "pk_test_abc",
+			"min-amount": "10",
+			"max-amount": "500",
+		});
+		const opts = await waitForMount();
+		expect(opts.minAmount).toBe(10);
+		expect(opts.maxAmount).toBe(500);
+	});
+
+	it("pushes a changed bound to the mounted form", async () => {
+		const el = await mount({ "publishable-key": "pk_test_abc" });
+		await waitForMount();
+		const flow = mockedMountDonationFlow.mock.results[0]?.value as {
+			update: Mock;
+		};
+		el.setAttribute("max-amount", "250");
+		await el.updateComplete;
+		expect(flow.update).toHaveBeenCalledWith(
+			expect.objectContaining({ maxAmount: 250 }),
+		);
+	});
+});
+
 describe("<flock-donate> — publishable-key validation", () => {
 	it("logs an error when publishable-key is missing", async () => {
 		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -409,6 +435,89 @@ describe("<flock-donate> — CDN/key cross-mismatch enforcement", () => {
 		);
 		expect(el.sdkEnvironment).toBe("sandbox");
 		spy.mockRestore();
+	});
+
+	for (const [script, key] of [
+		["https://payments.1stflock.com/v1.js", "pk_test_xxx"],
+		["https://sandbox.payments.1stflock.com/v1.js", "pk_live_xxx"],
+	] as const) {
+		it(`refuses to mount ${key} from ${new URL(script).host}: no API call, no form, an error shown`, async () => {
+			stubCurrentScript(script);
+			const spy = vi
+				.spyOn(console, "error")
+				.mockImplementation(() => undefined);
+			const el = await mount({ "publishable-key": key });
+			await new Promise((r) => setTimeout(r, 0));
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(mockedMountDonationFlow).not.toHaveBeenCalled();
+			expect(el.backendClient).toBeNull();
+			expect(el.querySelector(".flock-donate-error")?.textContent).toMatch(
+				/cannot use (test|live) keys/i,
+			);
+			spy.mockRestore();
+		});
+	}
+
+	it("refuses a mismatch when the bundle is a type=module script (no currentScript)", async () => {
+		const tag = document.createElement("script");
+		tag.type = "module";
+		tag.setAttribute("src", "https://payments.1stflock.com/v1.js");
+		document.head.appendChild(tag);
+		try {
+			const spy = vi
+				.spyOn(console, "error")
+				.mockImplementation(() => undefined);
+			const el = await mount({ "publishable-key": "pk_test_xxx" });
+			await new Promise((r) => setTimeout(r, 0));
+			expect(el.sdkEnvironment).toBe("live");
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(mockedMountDonationFlow).not.toHaveBeenCalled();
+			// Removed and re-attached later: still refused.
+			el.remove();
+			document.body.appendChild(el);
+			el.setAttribute("publishable-key", "pk_test_yyy");
+			await el.updateComplete;
+			await new Promise((r) => setTimeout(r, 0));
+			expect(mockedMountDonationFlow).not.toHaveBeenCalled();
+			spy.mockRestore();
+		} finally {
+			tag.remove();
+		}
+	});
+
+	it("a switch to a mismatched key while the first load is in flight does not mount", async () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		let release: (() => void) | undefined;
+		fetchSpy.mockReset();
+		fetchSpy.mockImplementation(
+			() =>
+				new Promise<Response>((resolve) => {
+					release = () =>
+						resolve(
+							new Response(JSON.stringify(makeEmbedConfig()), {
+								status: 200,
+								headers: { "Content-Type": "application/json" },
+							}),
+						);
+				}),
+		);
+		const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const el = await mount({ "publishable-key": "pk_live_abc" });
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+		el.setAttribute("publishable-key", "pk_test_abc");
+		await el.updateComplete;
+		release?.();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(mockedMountDonationFlow).not.toHaveBeenCalled();
+		expect(el.querySelector(".flock-donate-error")).not.toBeNull();
+		spy.mockRestore();
+	});
+
+	it("mounts the form for a matching key + env", async () => {
+		stubCurrentScript("https://payments.1stflock.com/v1.js");
+		await mount({ "publishable-key": "pk_live_xyz" });
+		await waitForMount();
+		expect(fetchSpy).toHaveBeenCalled();
 	});
 
 	it("does NOT enforce cross-mismatch when loaded from a non-CDN host", async () => {

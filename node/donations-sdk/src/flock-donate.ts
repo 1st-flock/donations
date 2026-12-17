@@ -104,6 +104,14 @@ const oneTimeClampConverter = {
 const PROD_API_BASE_URL = "https://api.1stflock.com";
 
 /**
+ * Where this bundle was loaded from, read once while it was being evaluated
+ * (when `document.currentScript` is still the bundle's own tag for a classic
+ * script). Used when detection at connect time finds nothing.
+ */
+const BUNDLE_ENVIRONMENT: EmbedEnvironment =
+	typeof document === "undefined" ? "unknown" : detectEmbedEnvironment();
+
+/**
  * Decide whether overriding `apiBaseUrl` from JS is allowed for this
  * page. Customers MUST default to PROD; only allow non-prod URLs when
  * the host page is clearly a development host.
@@ -321,7 +329,11 @@ export class FlockDonate extends ReactiveElement {
 		// warning on every initial render. Both run in `updated()`
 		// instead, by which time any wrapper has had a chance to apply
 		// its attributes.
-		this._sdkEnvironment = detectEmbedEnvironment();
+		// Detected again on every connect (a re-attached element may be on a
+		// page whose script tags changed), falling back to what was seen when
+		// the bundle itself was evaluated.
+		const env = detectEmbedEnvironment();
+		this._sdkEnvironment = env !== "unknown" ? env : BUNDLE_ENVIRONMENT;
 	}
 
 	override disconnectedCallback(): void {
@@ -355,6 +367,16 @@ export class FlockDonate extends ReactiveElement {
 		if (changed.has("theme") && this._mounted) {
 			this._mounted.update({ isDark: resolveDarkMode(this.theme) });
 		}
+		// Amount bounds change ⇒ push to the React tree.
+		if (
+			(changed.has("minAmount") || changed.has("maxAmount")) &&
+			this._mounted
+		) {
+			this._mounted.update({
+				minAmount: this.minAmount,
+				maxAmount: this.maxAmount,
+			});
+		}
 		// Brand color change ⇒ push to the React tree.
 		if (changed.has("themeColor") && this._mounted) {
 			this._mounted.update({ brandColorOverride: this.themeColor ?? null });
@@ -386,10 +408,27 @@ export class FlockDonate extends ReactiveElement {
 			);
 			return;
 		}
+		const mismatch = this._keyEnvironmentMismatch();
+		if (mismatch) console.error(mismatch);
+	}
+
+	private _supersedeInFlightLoad(): void {
+		++this._initGen;
+		this._initFor = "";
+		this._initInFlight = null;
+		this._backendClient = null;
+	}
+
+	/** The key/host mismatch message, or null when they are paired. */
+	private _keyEnvironmentMismatch(): string | null {
 		try {
-			assertKeyMatchesEmbedEnvironment(this._sdkEnvironment, key);
+			assertKeyMatchesEmbedEnvironment(
+				this._sdkEnvironment,
+				this.publishableKey,
+			);
+			return null;
 		} catch (err) {
-			console.error(err instanceof Error ? err.message : String(err));
+			return err instanceof Error ? err.message : String(err);
 		}
 	}
 
@@ -408,7 +447,22 @@ export class FlockDonate extends ReactiveElement {
 	}
 
 	private _initBackendAndMount(): void {
-		if (!isValidPublishableKey(this.publishableKey)) return;
+		// Any key change supersedes a load already in flight, including a
+		// change to a key that is then refused: the earlier load must not
+		// mount the form after this one was rejected.
+		if (!isValidPublishableKey(this.publishableKey)) {
+			this._supersedeInFlightLoad();
+			return;
+		}
+		// A live key on the sandbox host, or a test key on the live host, is
+		// refused: the form does not mount, so a mismatched copy-paste never
+		// runs in the wrong environment.
+		const mismatch = this._keyEnvironmentMismatch();
+		if (mismatch) {
+			this._supersedeInFlightLoad();
+			this._renderErrorPlaceholder(mismatch);
+			return;
+		}
 		const baseUrl = this._resolveApiBaseUrl();
 		const initFor = `${this.publishableKey} ${baseUrl}`;
 		// Coalesce concurrent init runs for the same key and host (e.g. an
@@ -483,6 +537,8 @@ export class FlockDonate extends ReactiveElement {
 			// fund-id list is a future enhancement.
 			disableFundPicker: this.funds === "",
 			initialAmount: this._resolveInitialAmount(),
+			minAmount: this.minAmount,
+			maxAmount: this.maxAmount,
 		});
 	}
 

@@ -326,3 +326,65 @@ def test_verify_webhook_uses_compare_digest(monkeypatch: pytest.MonkeyPatch, web
     monkeypatch.setattr(webhooks_module.hmac, "compare_digest", spy)
     verify_webhook(body, header, webhook_secret)
     assert calls, "compare_digest must be invoked for every verify call"
+
+
+# ------------------------------------------------------------ secret and digest validation (parity with the Node SDK)
+
+@pytest.mark.parametrize("secret", ["", None, 0, b"whsec_bytes"])
+def test_verify_webhook_rejects_an_empty_or_non_string_secret(secret: object) -> None:
+    """An empty key makes the HMAC computable by anyone; refuse it outright."""
+    body = encode_event(DONATION_COMPLETED)
+    ts = int(time.time())
+    header = make_signature("", ts, body)  # signed with the empty key
+    with pytest.raises(WebhookFormatError, match="secret must be a non-empty string"):
+        verify_webhook(body, header, secret)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "digest",
+    [
+        "é" + "0" * 63,  # non-ASCII: hmac.compare_digest would raise TypeError
+        "A" * 64,  # upper-case hex
+        "0" * 63,  # too short
+        "0" * 65,  # too long
+        "zz" * 32,  # not hex
+        "",
+    ],
+)
+def test_verify_webhook_malformed_digest_is_a_format_error(webhook_secret: str, digest: str) -> None:
+    body = encode_event(DONATION_COMPLETED)
+    ts = int(time.time())
+    with pytest.raises(WebhookFormatError):
+        verify_webhook(body, f"t={ts},v1={digest}", webhook_secret)
+
+
+@pytest.mark.parametrize(
+    "ts_text", ["+{ts}", " {ts}x", "-{ts}", "{ts}_0", "{ts}.0", "1" * 5000, "9" * 400, "\u0661\u0662\u0663"]
+)
+def test_verify_webhook_timestamp_must_be_plain_digits(webhook_secret: str, ts_text: str) -> None:
+    body = encode_event(DONATION_COMPLETED)
+    ts = int(time.time())
+    good = make_signature(webhook_secret, ts, body)
+    digest = good.split("v1=")[1]
+    with pytest.raises(WebhookFormatError):
+        verify_webhook(body, f"t={ts_text.format(ts=ts)},v1={digest}", webhook_secret)
+
+
+def test_verify_webhook_compares_every_digest(monkeypatch: pytest.MonkeyPatch, webhook_secret: str) -> None:
+    """A match in the first slot does not skip the rest (timing does not say which matched)."""
+    import donations_embed.webhooks as webhooks_module
+
+    body = encode_event(DONATION_COMPLETED)
+    ts = int(time.time())
+    good = make_signature(webhook_secret, ts, body).split("v1=")[1]
+    header = f"t={ts},v1={good},v1={'0' * 64},v1={'1' * 64}"
+    calls: list[str] = []
+    real_compare = webhooks_module.hmac.compare_digest
+
+    def spy(a: str, b: str) -> bool:
+        calls.append(b)
+        return real_compare(a, b)
+
+    monkeypatch.setattr(webhooks_module.hmac, "compare_digest", spy)
+    verify_webhook(body, header, webhook_secret)
+    assert len(calls) == 3

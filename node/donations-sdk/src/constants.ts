@@ -13,8 +13,11 @@
  * neither vendor publishes immutable, versioned SRI hashes for their
  * tokenization JS — the bytes can change at any time. Pinning a hash
  * that doesn't match the served bytes would break tokenization for
- * every donor. Cross-origin defense relies on the vendor TLS cert pin
- * + the postMessage origin check below (CARD_TOKENIZATION_TRUSTED_ORIGIN).
+ * every donor. What protects the card data is that the card number and
+ * security code are entered only in the vendor's own iframes, served over
+ * TLS from the vendor's origin, and the token comes back through the vendor
+ * script's in-page call. This SDK receives no postMessage from those iframes
+ * and so has no message origin to check.
  */
 
 export const EMBED_VERSION = "2.0.0";
@@ -26,8 +29,8 @@ export const CARD_TOKENIZATION_SCRIPT_URL =
 /**
  * SRI for the card tokenization script. Empty string by design: the vendor
  * does not publish stable hashes (see file header). The script tag is
- * loaded WITHOUT an integrity attribute; defense relies on the trusted-
- * origin postMessage check (CARD_TOKENIZATION_TRUSTED_ORIGIN below).
+ * loaded WITHOUT an integrity attribute (see the file header for what
+ * protects the card data instead).
  */
 export const CARD_TOKENIZATION_SCRIPT_SRI = "";
 
@@ -43,10 +46,10 @@ export const BANK_LINK_SCRIPT_URL =
 export const BANK_LINK_SCRIPT_SRI = "";
 
 /**
- * Allowed origin for postMessage from the card tokenization iframe. We
- * verify event.origin against this string before trusting any token
- * payload — without origin verification a malicious page could inject a
- * fake token via window.postMessage.
+ * The origin the card tokenization iframes are served from, for a page's
+ * Content-Security-Policy (`frame-src`, `script-src`). The SDK itself does
+ * not listen for messages from it: the token is returned by the vendor
+ * script's in-page call, not by postMessage.
  */
 export const CARD_TOKENIZATION_TRUSTED_ORIGIN =
 	"https://staxjs.staxpayments.com";
