@@ -8,8 +8,10 @@ fresh church + a donor would experience:
    key issuance + webhook + verify-flow.
 2. `02-embed-and-donate.spec.ts` — Phases C + D: embed loads against an
    allowlisted preview origin, donor walks the 8-step flow, $5 sandbox
-   charge succeeds, in-embed success state shows, `donation.completed`
-   webhook lands at a local receiver within 60s.
+   charge succeeds, in-embed success state shows, and main-api records the
+   `donation.completed` webhook delivery for that donation within 60s,
+   refused by its outbound guard because the local receiver is plain
+   `http://127.0.0.1` (see below).
 3. `03-reconcile.spec.ts` — Phase D server-side: the donation appears via
    `GET /v1/embed/donations` with the right amount + fund.
 
@@ -27,6 +29,20 @@ fresh church + a donor would experience:
 - **Sandbox card only.** `4111 1111 1111 1111` exp `10/29` cvv `123`.
 - **Idempotent.** `seed-test-tenant.sh` provisions a fresh org each run;
   `teardown-test-tenant.sh` runs in the spec `afterAll` to clean up.
+
+## Why the webhook check stops at the delivery record
+
+In `local` mode main-api runs inside the job and the orchestrator seeds the
+church's webhook endpoint straight into the database, pointing at a local
+receiver on `http://127.0.0.1`. main-api's outbound guard sends only to a
+public HTTPS name on a public address, so it refuses that delivery, and it
+must: an exception reachable from a black-box test would switch off the
+protection in a deployed API. The smoke therefore asserts the delivery record
+main-api writes (queued for this donation, refused with the reason the church
+is shown, not retried). Delivery over the wire, and refusal at save time of
+`http://127.0.0.1` or a name that resolves to a private address, are
+main-api's own tests (`tests/unit/isolation/test_giving_webhooks_call_only_public_addresses.py`),
+which go through the Hub's signed-in routes the smoke has no session for.
 
 ## Run modes
 
@@ -114,7 +130,7 @@ The first run takes ~3 min (Chromium download). Subsequent runs are ~90s.
 | Walk amount → frequency → fund → cover-fees → donor → payment | Click sequence on shadow-DOM testids       | each step advances |
 | Tokenize sandbox card                             | the processor's hosted card-field iframes inside the payment step | `card-token-status` becomes "Saved" |
 | Confirm                                           | `POST /v1/embed/sessions/:id/confirm`               | `confirmation_id`, `donation_id` in response |
-| Wait for `donation.completed` webhook             | Poll local receiver JSONL for matching event_type   | event arrives < 60s |
+| Webhook delivery record                           | Read `embed_webhook_deliveries` in the job's Postgres (`psql`, `DB_*` env) for the donation's `evt_` id | refused with "Not sent: The address must start with https://. …", not retried, < 60s |
 
 ### `03-reconcile.spec.ts`
 

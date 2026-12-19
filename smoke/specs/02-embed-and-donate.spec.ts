@@ -14,8 +14,10 @@
  *      own name and expiry fields, then Pay -- the server confirms the
  *      session, records the Donation and fires donation.completed.
  *   6. "Thank you for your gift!" with the amount.
- *   7. Poll the orchestrator's webhook sink for the donation.completed
- *      envelope; assert it arrives within WEBHOOK_WAIT_SECONDS.
+ *   7. The webhook: main-api wrote a donation.completed delivery record for
+ *      this donation, and its outbound guard refused the orchestrator's local
+ *      http://127.0.0.1 receiver with the reason the church is shown (see
+ *      _lib/delivery-record.ts for why the smoke stops at the record).
  *
  * Selectors are the form's own ids, roles and words (the ones
  * give-frame-local drives in the same flow); the widget exposes no test ids
@@ -31,15 +33,15 @@ import {
   WEBHOOK_WAIT_SECONDS,
 } from "./_lib/constants";
 import { loadDescriptor } from "./_lib/descriptor";
-import { waitForEvent } from "./_lib/webhook-receiver";
+import { waitForDeliveryRecord } from "./_lib/delivery-record";
 
 // The donor flow includes card tokenization (network to the processor's JS
 // host), one /v1/embed/sessions/:id/confirm call (network to the
-// orchestrator and the processor), and the webhook delivery polling.
+// orchestrator and the processor), and polling for the delivery record.
 test.setTimeout(180_000);
 
 test.describe("Phase C + D — donor walks the embed and gives $5", () => {
-  test("end-to-end card donation lands and webhook fires", async ({ page }) => {
+  test("end-to-end card donation lands and its webhook delivery is recorded", async ({ page }) => {
     const sb = loadDescriptor();
 
     // 1. Navigate.
@@ -112,7 +114,20 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
       .locator("input")
       .first()
       .pressSequentially(SANDBOX_CARD.cvv, { delay: 30 });
+    const confirmed = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        /\/v1\/embed\/sessions\/[^/]+\/confirm$/.test(new URL(r.url()).pathname),
+      { timeout: 90_000 },
+    );
     await root.getByRole("button", { name: "Pay" }).click();
+    const confirmRes = await confirmed;
+    expect(confirmRes.status(), "confirm succeeds").toBe(200);
+    const donationId = ((await confirmRes.json()) as { donation_id?: string })
+      .donation_id;
+    expect(donationId, "confirm returns the donation id").toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
 
     // 6. Success, with the amount given.
     await expect(root.getByText("Thank you for your gift!")).toBeVisible({
@@ -120,25 +135,26 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
     });
     await expect(root.getByText(`$${dollars}`).first()).toBeVisible();
 
-    // 5. Webhook delivery — poll the orchestrator's sink JSONL for a
-    // donation.completed envelope. The delivery worker fires on a short
-    // interval (<5s normally), but allow up to WEBHOOK_WAIT_SECONDS for
-    // CI noise.
+    // 7. The webhook delivery record. main-api queued donation.completed for
+    // this donation and its sender refused the local http receiver, without
+    // retrying, giving the church the reason. (Delivery to a public HTTPS
+    // address and save-time refusal are main-api's own tests.)
     console.log(
-      `[smoke] waiting up to ${WEBHOOK_WAIT_SECONDS}s for ` +
-        `donation.completed at ${sb.webhook_sink_path}`,
+      `[smoke] waiting up to ${WEBHOOK_WAIT_SECONDS}s for the ` +
+        `donation.completed delivery record of ${donationId}`,
     );
-    const env = await waitForEvent(
-      sb.webhook_sink_path,
-      "donation.completed",
+    const delivery = await waitForDeliveryRecord(
+      sb.organization_id,
+      donationId as string,
       WEBHOOK_WAIT_SECONDS,
     );
-    expect(env.signature, "webhook envelope has Flock-Signature header").toBeTruthy();
-    expect(env.parsed["type"]).toBe("donation.completed");
-    // The envelope body's data.object.donation_id should match the
-    // confirmation_id from the success step (modulo prefix). We don't
-    // assert exact equality because the embed shows a confirmation_id
-    // distinct from the donation_id — they're related but not identical.
-    expect(env.parsed["data"]).toBeTruthy();
+    expect(delivery.event_type).toBe("donation.completed");
+    expect(
+      delivery.failure_reason,
+      "the guard refused the http receiver, with the church's reason",
+    ).toBe(
+      "Not sent: The address must start with https://. Update the webhook address in your giving settings.",
+    );
+    expect(delivery.next_retry_at, "a refused address is not retried").toBeNull();
   });
 });
