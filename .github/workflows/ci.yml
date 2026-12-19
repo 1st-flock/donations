@@ -243,10 +243,11 @@ jobs:
   # release-gate:smoke checks a tag against.
   #
   # Differences from GitLab:
-  #   - The sandbox Stax and Plaid credentials are read at run time from
-  #     Secrets Manager (stax/credentials-dev, plaid/credentials-dev) with
-  #     this job's own OIDC role, flock-gha-donations-smoke, as GitLab read
-  #     them through an AWS role. No copies in GitHub secrets.
+  #   - The sandbox payment-processor and Plaid credentials are read at run
+  #     time from Secrets Manager (processor/credentials-dev,
+  #     plaid/credentials-dev) with this job's own OIDC role,
+  #     flock-gha-donations-smoke, as GitLab read them through an AWS role.
+  #     No copies in GitHub secrets.
   #   - main-api is cloned from GitHub with the read-only app
   #     (vars.CI_READER_APP_CLIENT_ID, secrets.CI_READER_PRIVATE_KEY).
   #   - Not on pull requests from forks: GitHub gives them no secrets.
@@ -306,13 +307,13 @@ jobs:
           repositories: main-api
           permission-contents: read
       # The processor sandbox keys, read from the Secrets Manager entries they
-      # are kept in (stax/credentials-dev, plaid/credentials-dev) with this
+      # are kept in (processor/credentials-dev, plaid/credentials-dev) with this
       # job's own OIDC role -- no copies in GitHub secrets.
       # AWS's own public actions, not 1st-flock/workflows' aws-secrets: this
       # job runs on a GitHub-hosted runner, which cannot resolve an action
       # from the private workflows repository ("Unable to resolve action").
-      # parse-json-secrets with the STAX / PLAID prefixes yields exactly
-      # STAX_PLATFORM_API_KEY, STAX_PLATFORM_TOKENIZATION_KEY, PLAID_CLIENT_ID
+      # parse-json-secrets with the PROCESSOR / PLAID prefixes yields exactly
+      # PROCESSOR_PLATFORM_API_KEY, PROCESSOR_PLATFORM_TOKENIZATION_KEY, PLAID_CLIENT_ID
       # and PLAID_SECRET, all masked.
       - name: AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
@@ -323,7 +324,7 @@ jobs:
         uses: aws-actions/aws-secretsmanager-get-secrets@e952bd7125c27e5be0060e50955b90a7e5addd99 # v4.0.0
         with:
           secret-ids: |
-            STAX, stax/credentials-dev
+            PROCESSOR, processor/credentials-dev
             PLAID, plaid/credentials-dev
           parse-json-secrets: true
       - name: Boot main-api, build the embed, run the smoke suite
@@ -337,7 +338,7 @@ jobs:
           # 1. Every sandbox credential is present. No partner key: the
           #    orchestrator boots main-api without one.
           missing=""
-          for v in STAX_PLATFORM_API_KEY STAX_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET; do
+          for v in PROCESSOR_PLATFORM_API_KEY PROCESSOR_PLATFORM_TOKENIZATION_KEY PLAID_CLIENT_ID PLAID_SECRET; do
             val="${!v:-}"; if [ -z "$val" ] || [ "$val" = null ]; then missing="$missing $v"; fi
           done
           if [ -n "$missing" ]; then
