@@ -1,6 +1,7 @@
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { processorBrandWords } from "../../tests/processor-brands";
 import { ApiError, BackendClient } from "./backend-client.js";
 
 type FetchSpy = MockInstance<typeof globalThis.fetch>;
@@ -400,7 +401,7 @@ describe("BackendClient — error mapping (per spec §6.3)", () => {
 				await client.getConfig();
 			} catch (err) {
 				const e = err as ApiError;
-				expect(e.userMessage).not.toMatch(/\bNMI\b/i);
+				expect(processorBrandWords(e.userMessage)).toEqual([]);
 				expect(e.userMessage).not.toMatch(/\bPlaid\b/i);
 				expect(e.userMessage).not.toMatch(/\bCloudflare\b/i);
 				expect(e.userMessage).not.toMatch(/\bAWS\b/);

@@ -1547,6 +1547,16 @@ components:
         card_tokenization_public_key:
           type: string
           description: Tokenization public key for the embedded card form.
+        card_tokenizer_script_url:
+          type: [string, 'null']
+          format: uri
+          description: |
+            Script that renders the embedded card form's secure card fields
+            (absolute https URL). Load it as given; do not cache the value
+            across sessions.
+        card_tokenizer_global:
+          type: [string, 'null']
+          description: Name of the window global that script defines.
         tax: { $ref: '#/components/schemas/Tax' }
         payment_methods:
           $ref: '#/components/schemas/PaymentMethods'
@@ -1591,6 +1601,16 @@ components:
         card_tokenization_public_key:
           type: string
           description: Tokenization public key for the embedded card form.
+        card_tokenizer_script_url:
+          type: [string, 'null']
+          format: uri
+          description: |
+            Script that renders the embedded card form's secure card fields
+            (absolute https URL). Load it as given; do not cache the value
+            across sessions.
+        card_tokenizer_global:
+          type: [string, 'null']
+          description: Name of the window global that script defines.
         bank_link_token:
           type: [string, 'null']
           description: ACH bank-link initialization token; null when `ach=false`.

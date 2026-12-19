@@ -3,9 +3,18 @@
 # vendor-leak-scan.sh — gate 4: third-party vendor name leaks.
 #
 # 1st Flock's customer-facing surface MUST NOT expose the names of our
-# upstream vendors (NMI, Plaid, Cloudflare, Anthropic, Stripe, Braintree,
-# Adyen). The customer should see "1st Flock" everywhere — not the
-# payment processor, the LLM, the bank-aggregator, etc.
+# upstream vendors (Plaid, Cloudflare, Anthropic, Stripe, Braintree, Adyen).
+# The customer should see "1st Flock" everywhere — not the payment
+# processor, the LLM, the bank-aggregator, etc.
+#
+# Payment-processor brands are stricter still: 1st Flock is processor
+# agnostic, so a processor brand may not appear anywhere in a shipped file,
+# comments and URLs included, and is not even named in this script. Those
+# words are listed only as SHA-256 hashes in ci/processor-brands.sha256;
+# every word of every scanned line is hashed and looked up. None of the
+# allowances below apply to them, and the self-contained CDN bundle
+# (*.iife.global.js), exempt from the other vendor names, is scanned for
+# processor brands too.
 #
 # This gate scans the package's shipped artifacts for those vendor names
 # and fails the publish if any are found in customer-facing context. We
@@ -18,8 +27,9 @@
 #     vendor names (those ARE customer-facing).
 #
 # Patterns we strictly disallow in shipped artifacts (dist, README, src):
-#   - The bare word `NMI`, `Plaid`, `Cloudflare`, `Anthropic`, `Stripe`,
+#   - The bare word `Plaid`, `Cloudflare`, `Anthropic`, `Stripe`,
 #     `Braintree`, `Adyen` outside a comment.
+#   - Any payment-processor brand word, anywhere (see above).
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -32,7 +42,14 @@ PKG_PATH="${REPO_ROOT}/${PACKAGE_DIR}"
 echo "vendor-leak-scan: package=${PACKAGE_DIR} type=${PACKAGE_TYPE}"
 
 # Token list — extend here as we add new upstream vendors.
-VENDORS=(NMI Plaid Cloudflare Anthropic Stripe Braintree Adyen)
+VENDORS=(Plaid Cloudflare Anthropic Stripe Braintree Adyen)
+
+# Payment-processor brand words, as SHA-256 hashes (see header).
+BRAND_HASHES_FILE="${REPO_ROOT}/ci/processor-brands.sha256"
+if ! tr -d '\r' < "${BRAND_HASHES_FILE}" | grep -qE '^[0-9a-f]{64}$'; then
+  echo "ERROR: no processor brand hashes in ${BRAND_HASHES_FILE}" >&2
+  exit 110
+fi
 
 # Build the OR-joined pattern. We anchor on word boundaries (\b) so
 # substrings like "stripped" don't false-positive on "Stripe".
@@ -42,6 +59,8 @@ VENDOR_REGEX="\b($(IFS='|'; echo "${VENDORS[*]}"))\b"
 # fixtures and *_test.* / test_* files because vendor names in test data
 # are intentional (we test how we handle vendor responses).
 SCAN_FILES=()
+# Scanned for processor brands only (see the CDN-bundle note below).
+BRAND_ONLY_FILES=()
 
 [[ -f "${PKG_PATH}/README.md" ]] && SCAN_FILES+=("${PKG_PATH}/README.md")
 
@@ -57,11 +76,15 @@ case "${PACKAGE_TYPE}" in
     # `throw new Error("Plaid not loaded")`) are unavoidable. The ESM
     # bundle keeps those deps as externals and is still scanned, so any
     # FIRST-PARTY vendor leak still gets caught — only the inlined-deps
-    # bundle is exempted.
+    # bundle is exempted from them. It is still scanned for processor
+    # brands, which no inlined dependency may carry either.
     if [[ -d "${PKG_PATH}/dist" ]]; then
       while IFS= read -r -d '' f; do
         SCAN_FILES+=("${f}")
       done < <(find "${PKG_PATH}/dist" -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' -o -name '*.d.ts' -o -name '*.d.cts' -o -name '*.css' \) -not -name '*.iife.global.js' -print0)
+      while IFS= read -r -d '' f; do
+        BRAND_ONLY_FILES+=("${f}")
+      done < <(find "${PKG_PATH}/dist" -type f -name '*.iife.global.js' -print0)
     fi
     # src/ — scan but skip test files.
     if [[ -d "${PKG_PATH}/src" ]]; then
@@ -99,7 +122,7 @@ if [[ "${#SCAN_FILES[@]}" -eq 0 ]]; then
   exit 0
 fi
 
-echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]}"
+echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]} and processor brands, ${#BRAND_ONLY_FILES[@]} more for processor brands only"
 
 # We use python to do the actual scan because we need to distinguish
 # "vendor name in a comment" from "vendor name in a string literal" —
@@ -118,12 +141,43 @@ echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]}"
 SCANNER_PY="$(mktemp /tmp/vendor_leak_scanner.XXXXXX)"
 trap 'rm -f "${SCANNER_PY}"' EXIT
 cat > "${SCANNER_PY}" <<'PY'
+import hashlib
 import re
 import sys
 
 regex_src = sys.argv[1]
-files = sys.argv[2:]
+brand_hashes_file = sys.argv[2]
+rest = sys.argv[3:]
+# Files after the "--brand-only" marker are checked for processor brands only.
+if "--brand-only" in rest:
+    cut = rest.index("--brand-only")
+    files, brand_only = rest[:cut], set(rest[cut + 1:])
+    files = files + rest[cut + 1:]
+else:
+    files, brand_only = rest, set()
 regex = re.compile(regex_src)
+
+with open(brand_hashes_file, "r", encoding="utf-8") as f:
+    BRAND_HASHES = {
+        l.strip() for l in f if re.fullmatch(r"[0-9a-f]{64}", l.strip())
+    }
+
+WORD_SPLIT = re.compile(r"[^A-Za-z0-9]+")
+CAMEL_SPLIT = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def brand_words(line):
+    # Every word, and each camelCase part of it, lower-cased and hashed.
+    found = []
+    for token in WORD_SPLIT.split(line):
+        if not token:
+            continue
+        parts = CAMEL_SPLIT.split(token)
+        for w in [token] + (parts if len(parts) > 1 else []):
+            digest = hashlib.sha256(w.lower().encode("utf-8")).hexdigest()
+            if digest in BRAND_HASHES:
+                found.append(w)
+    return found
 
 # Comment markers we recognise. If a vendor name appears AFTER the
 # comment marker on the same line, we consider it operator-facing and
@@ -137,6 +191,15 @@ for path in files:
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             for lineno, line in enumerate(f, start=1):
+                # Processor brands first: no allowance applies to them.
+                brands = brand_words(line)
+                if brands:
+                    # Report the line number only: printing the line or the
+                    # word would put the brand into the CI log.
+                    leaks.append((path, lineno, None, "processor brand"))
+                    continue
+                if path in brand_only:
+                    continue
                 m = regex.search(line)
                 if not m:
                     continue
@@ -150,7 +213,6 @@ for path in files:
                 # Allow if the line is a known vendor doc URL (we DO
                 # link to vendor docs in plain README prose).
                 allowed_hosts = (
-                    "secure.nmi.com",
                     "cdn.plaid.com",
                     "https://stripe.com/docs",
                     "https://plaid.com/docs",
@@ -189,13 +251,16 @@ for path in files:
 
 if leaks:
     for path, lineno, line, vendor in leaks:
-        print(path + ":" + str(lineno) + ": vendor=" + vendor +
-              " line=" + repr(line))
+        if line is None:
+            print(path + ":" + str(lineno) + ": vendor=" + vendor)
+        else:
+            print(path + ":" + str(lineno) + ": vendor=" + vendor +
+                  " line=" + repr(line))
     sys.exit(110)
 PY
 
 set +e
-LEAK_REPORT="$(python3 "${SCANNER_PY}" "${VENDOR_REGEX}" "${SCAN_FILES[@]}")"
+LEAK_REPORT="$(python3 "${SCANNER_PY}" "${VENDOR_REGEX}" "${BRAND_HASHES_FILE}" "${SCAN_FILES[@]}" --brand-only ${BRAND_ONLY_FILES[@]+"${BRAND_ONLY_FILES[@]}"})"
 status=$?
 set -e
 
@@ -206,7 +271,8 @@ if [[ "${status}" -ne 0 ]]; then
   echo "Fix: rephrase user-facing strings, README prose, and dist/ artifacts" >&2
   echo "     to refer to '1st Flock' instead of the upstream vendor. If the" >&2
   echo "     reference must stay (e.g. operator-only debug log), move it" >&2
-  echo "     behind a // or # comment so the gate ignores it." >&2
+  echo "     behind a // or # comment so the gate ignores it. A processor" >&2
+  echo "     brand has no such allowance: remove it." >&2
   exit 110
 fi
 

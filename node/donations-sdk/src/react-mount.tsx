@@ -34,13 +34,13 @@ import type { TokenizeResult } from "@1st-flock/payments";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-
 import type {
 	BackendClient,
 	ConfirmAllocation,
 	ConfirmInput,
 	EmbedConfig,
 } from "./api/backend-client.js";
+import { processorSdkFrom } from "./processor-sdk.js";
 
 // ---------------------------------------------------------------------------
 // Theme handling
@@ -295,7 +295,7 @@ export function buildOnCreateDonation(
 
 		// 4. Payment block. ACH path is identifiable by the presence of
 		//    plaid_public_token in the payload; everything else goes
-		//    through the card path with the tokenized Stax payment method.
+		//    through the card path with the processor-tokenized payment method.
 		const paymentMethodType: PaymentMethodType =
 			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
 				? "ach"
@@ -344,7 +344,7 @@ export function buildOnCreateDonation(
 				type: "card",
 				card_token: tr.id,
 				processor_customer_id: tr.customer_id,
-				// The Stax browser token exposes last4 + brand but NOT expiry;
+				// The processor's browser token exposes last4 + brand but NOT expiry;
 				// the server recovers exp from the stored payment method.
 				...(tr.card_last_four && tr.card_brand
 					? {
@@ -592,11 +592,13 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 			current.config,
 			sessionRef,
 		);
+		const processorSdk = processorSdkFrom(current.config);
 		const provider = (
 			<DonationProvider
 				mode="guest"
 				churchId={pageInfo.church_id}
 				processorPublicKey={pageInfo.processor_public_key}
+				{...(processorSdk ? { processorSdk } : {})}
 				getPlatformFees={buildGetPlatformFees(current.config)}
 				getFeePreview={buildGetFeePreview(current.backend)}
 				getPlaidLinkToken={buildGetPlaidLinkToken(current.backend, sessionRef)}

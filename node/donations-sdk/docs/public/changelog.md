@@ -17,6 +17,32 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## v1.8.0 — 2026-12-19
+
+Browser embed package (`@1st-flock/donations-embed`), npm and CDN. No API
+changes for your integration.
+
+### Changed
+- The secure card fields are now set up from your organization's settings,
+  which the embed reads when it loads, instead of from a value built into the
+  package. Nothing changes on your page: the same `<flock-donate>` tag keeps
+  working.
+
+### Fixed
+- Keyboard and screen-reader use: after Next or Back, focus now moves to the
+  new step's heading (and to the thank-you heading when the gift goes through),
+  so the next Tab stays inside the form instead of jumping back to your page.
+  Nothing is focused when the page first loads.
+
+### Removed
+- The `CARD_TOKENIZATION_SCRIPT_URL`, `CARD_TOKENIZATION_SCRIPT_SRI` and
+  `CARD_TOKENIZATION_TRUSTED_ORIGIN` exports, from the npm package and from the
+  CDN global `FlockDonate`. The embed never used them, and no documented
+  integration does: which card script loads is set by 1st Flock, so a fixed
+  value in the package could only go out of date. If your own code imported
+  them, it stops compiling (npm) or reads `undefined` (CDN); remove those
+  references.
+
 ## Documentation correction — 2026-10-18
 
 The status page these notes announced with v1.0.0

@@ -56,7 +56,7 @@ its source map, SRI and SBOM under `v<version>/`, then the major alias
 | `CLOUDFLARE_API_TOKEN` | org secret (Terraform-managed, infrastructure `cloudflare_account_token.github_ci`) | `publish:r2:donations-sdk` |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | `publish:r2:donations-sdk` |
 | `CI_READER_APP_CLIENT_ID` / `CI_READER_PRIVATE_KEY` | variable / secret (the read-only CI reader GitHub App) | `smoke:e2e:full`, to clone `main-api` |
-| `SMOKE_STAX_PLATFORM_API_KEY`, `SMOKE_STAX_PLATFORM_TOKENIZATION_KEY`, `SMOKE_PLAID_CLIENT_ID`, `SMOKE_PLAID_SECRET` | secrets (sandbox credentials) | `smoke:e2e:full` |
+| none for the sandbox keys | read at run time from AWS Secrets Manager with the job's OIDC role `flock-gha-donations-smoke` (payment-processor and Plaid dev credentials) | `smoke:e2e:full` |
 | `CI_PLATFORM` | org variable | gates every publish job |
 
 GitHub withholds secrets from forks, so a fork's pull request runs the tests

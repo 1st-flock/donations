@@ -250,14 +250,14 @@ under the hood via `scripts/seed-test-tenant.sh`.
   1. `key_validation` — key found, scoped to org, not revoked
   2. `session_creation` — merchant has tokenization key + API key
   3. `card_tokenization` — sandbox PAN tokenized via the processor's vault
-  4. `nmi_sale_call` — $0.50 sandbox sale completes (`transact.php`)
+  4. processor sale call — $0.50 sandbox sale completes
   5. `auto_refund` — immediate refund of the just-created sale
 - **Common failures**:
   - Stage 2 fails `merchant has no processor API key` → boarding incomplete on
     the merchant side; webhooks haven't synced. Wait or re-check A6.
-  - Stage 4 fails with the processor gateway error → check that
-    `NMI_PARTNER_API_URL` points at `sandbox.nmi.com` for sandbox keys,
-    not `secure.nmi.com`. Confirmed in
+  - Stage 4 fails with the processor gateway error → check that main-api's
+    processor API base URL setting points at the processor's sandbox
+    gateway for sandbox keys, not its live one. See
     `app/services/finance/embed/verify_flow.py`.
   - 429 `verify_flow_rate_limited` → 5 calls per hour per church. Wait for
     the Retry-After window.
@@ -425,7 +425,7 @@ Within ~2 minutes:
 | 409 `merchant_not_approved` on key create  | A6 not done                                               | Wait for `application.merchant_boarded` webhook, refresh A7.        |
 | 403 `reauth_required` on key create        | Stale session                                             | Click re-auth modal (auto-pops); retry.                             |
 | 422 `invalid_pattern` on origins PUT       | Scheme prefix or bare `*`                                 | Strip `https://`, use `host[:port]` or `*.host` only.               |
-| Verify-flow stage 4 NMI gateway error      | `NMI_PARTNER_API_URL` points at prod gateway              | Confirm `sandbox.nmi.com` in env for sandbox keys.                  |
+| Verify-flow stage 4 processor gateway error | main-api's processor API base URL is the live gateway    | Point it at the processor's sandbox gateway for sandbox keys.       |
 | 429 `verify_flow_rate_limited`             | >5 verify calls/hour per church                           | Wait for `Retry-After` window.                                      |
 | Embed renders blank / 403 on `/embed/config` | Origin not allowlisted                                  | Add origin pattern in B4.                                           |
 | Webhook never delivered                    | URL not reachable from VPC OR signing secret rotation race | Check Hub → Webhooks → Deliveries row; retry up to 5x with backoff. |
