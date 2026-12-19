@@ -361,6 +361,22 @@ jobs:
           fi
           git -C "${MAIN_API_REPO}" log -1 --format='[smoke] main-api %H %s'
 
+          # 3b. The payment processor's non-secret settings (its API base URL,
+          #     and the card tokenizer's script URL and window global, which
+          #     main-api serves to the embed) are per-environment deploy
+          #     values, kept in one place: main-api's deploy/values-dev.yaml.
+          #     Read them from the clone rather than copying them here, so this
+          #     repository names no processor host. Fail if one is missing.
+          for k in PROCESSOR_API_BASE_URL PROCESSOR_TOKENIZER_SCRIPT_URL PROCESSOR_TOKENIZER_GLOBAL; do
+            v=$(sed -n "s/^[[:space:]]*${k}:[[:space:]]*\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" \
+                "${MAIN_API_REPO}/deploy/values-dev.yaml" | head -n 1)
+            if [ -z "$v" ]; then
+              echo "[smoke] FAIL: ${k} is not in main-api's deploy/values-dev.yaml" >&2
+              exit 2
+            fi
+            export "${k}=${v}"
+          done
+
           # 4. main-api's dependencies, the database, its migrations.
           (cd "${MAIN_API_REPO}" && uv sync --frozen)
           until pg_isready -h "${DB_ENDPOINT}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}"; do
