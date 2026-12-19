@@ -219,8 +219,8 @@ importers:
   node/donations-sdk:
     dependencies:
       '@1st-flock/donations':
-        specifier: ^2.7.0
-        version: 2.7.0(8fdd39d847382163281859b403a27e2a)
+        specifier: ^2.7.1
+        version: 2.7.1(8fdd39d847382163281859b403a27e2a)
       '@1st-flock/payments':
         specifier: ^3.0.0
         version: 3.0.0(@radix-ui/react-label@2.1.20(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@radix-ui/react-select@2.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -399,8 +399,8 @@ importers:
 
 packages:
 
-  '@1st-flock/donations@2.7.0':
-    resolution: {integrity: sha512-sfC2JamHfHSoaXffWKRlY7LWzfHnqRW+tEM8ndjPrqNPigjqu3dk6/1f2OxytkPHbPavZsd/aiXG8aZV7pHSkQ==, tarball: https://npm.pkg.github.com/download/@1st-flock/donations/2.7.0/2ad0a26997b2cb42871dbd4f9c1d5e38fba49fe7}
+  '@1st-flock/donations@2.7.1':
+    resolution: {integrity: sha512-qo4hhUXXP4nbA+gMF43TucaDbnGtiqp8SqgOen0ehU6fgmB2kHztGkygDEdFen3UoTf342MZuqPTCSSRt7v/Cg==, tarball: https://npm.pkg.github.com/download/@1st-flock/donations/2.7.1/7e6395647257790ee4ebf2a19fa6642686650b01}
     peerDependencies:
       '@1st-flock/payments': ^2.0.0 || ^3.0.0
       '@radix-ui/react-label': ^2.0.0
@@ -2522,7 +2522,7 @@ packages:
 
 snapshots:
 
-  '@1st-flock/donations@2.7.0(8fdd39d847382163281859b403a27e2a)':
+  '@1st-flock/donations@2.7.1(8fdd39d847382163281859b403a27e2a)':
     dependencies:
       '@1st-flock/payments': 3.0.0(@radix-ui/react-label@2.1.20(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@radix-ui/react-select@2.4.4(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-label': 2.1.20(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

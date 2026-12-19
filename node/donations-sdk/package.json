@@ -45,7 +45,7 @@
 		"check-drift": "bash codegen/check-drift.sh"
 	},
 	"dependencies": {
-		"@1st-flock/donations": "^2.7.0",
+		"@1st-flock/donations": "^2.7.1",
 		"@1st-flock/payments": "^3.0.0",
 		"@lit/context": "^1.1.6",
 		"@radix-ui/react-label": "^2.1.20",
