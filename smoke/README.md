@@ -42,8 +42,9 @@ inside the SDK repos.
 
 **Requirements:**
 - A local Postgres at `localhost:5433` (the test DB used by main-api).
-- `main-api/.env` with `NMI_PARTNER_API_KEY`, `NMI_MERCHANT_SECURITY_KEY`,
-  `NMI_MERCHANT_PUBLIC_KEY`, `PLAID_*` set to **sandbox** values.
+- `main-api/.env` with the payment processor's platform API key and
+  tokenization key and `PLAID_*` set to **sandbox** values (main-api's
+  `.env.example` names them).
 - Python 3.13 + `uv` installed.
 
 **Run:**
@@ -138,10 +139,10 @@ Two jobs in `.github/workflows/ci.yml`:
   `main` push, and on demand (Actions → ci → Run workflow, **Run
   smoke:e2e:full**, optionally with a `main-api` branch). It gates.
 
-  Its sandbox credentials are Actions secrets: `SMOKE_STAX_PLATFORM_API_KEY`,
-  `SMOKE_STAX_PLATFORM_TOKENIZATION_KEY`, `SMOKE_PLAID_CLIENT_ID` and
-  `SMOKE_PLAID_SECRET`. Nothing in this job touches AWS. GitHub withholds
-  secrets from forks, so a fork's pull request skips it.
+  Its sandbox credentials (the payment processor's and Plaid's) are read at
+  run time from AWS Secrets Manager with the job's own OIDC role; there are
+  no copies in GitHub secrets. GitHub gives a fork's pull request no
+  secrets or OIDC token, so a fork's pull request skips it.
 
 ```bash
 ./scripts/teardown-test-tenant.sh

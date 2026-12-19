@@ -17,6 +17,19 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## Unreleased
+
+Browser embed package (`@1st-flock/donations-embed`).
+
+### Removed
+- The `CARD_TOKENIZATION_SCRIPT_URL`, `CARD_TOKENIZATION_SCRIPT_SRI` and
+  `CARD_TOKENIZATION_TRUSTED_ORIGIN` exports. The embed never used them: the
+  card form loads its secure card fields itself, and which script it loads is
+  set by 1st Flock, so a fixed value in the package could only go out of date.
+  If your page has a Content-Security-Policy, follow the
+  [CSP recipe](./compliance#csp-and-sri-recipe) rather than a value copied
+  from the package.
+
 ## Documentation correction — 2026-10-18
 
 The status page these notes announced with v1.0.0

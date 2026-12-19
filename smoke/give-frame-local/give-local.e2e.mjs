@@ -36,6 +36,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
+import { processorBrandWords } from "../lib/processor-brands.mjs";
 
 const require = createRequire(
 	process.env.PLAYWRIGHT_FROM ??
@@ -256,7 +257,10 @@ async function toReview(
 		await form.locator("#donor-last-name").fill(donor.last);
 		await form.locator("#donor-email").fill(donor.email);
 	}
-	if (showName) await form.getByRole("checkbox", { name: "Show my name on screen" }).check();
+	if (showName)
+		await form
+			.getByRole("checkbox", { name: "Show my name on screen" })
+			.check();
 	// The state picker exactly as a viewer uses it (it is the form's dropdown).
 	const state = form.locator("#donor-billing-state");
 	if ((await state.evaluate((el) => el.tagName)) === "SELECT")
@@ -279,14 +283,22 @@ async function toReview(
 async function toCard(o, form, opts = {}) {
 	await toReview(o, form, opts);
 	await form.waitForSelector("#fst-payments-card-expiry", { timeout: 20_000 });
-	const num = await waitFrame(o.page, "staxjs-number-fst-payments-card-number");
-	const cvv = await waitFrame(o.page, "staxjs-cvv-fst-payments-card-cvv");
+	const num = await waitFrame(o.page, "fst-payments-card-number");
+	const cvv = await waitFrame(o.page, "fst-payments-card-cvv");
 	return { num, cvv };
 }
 
-async function waitFrame(page, name) {
+// The processor's script puts each hosted card field (number, CVV) in an
+// iframe inside the mount point our form gives it. Found by that mount
+// point's id, never by the iframe's own name, which the processor chooses.
+async function waitFrame(page, mountId) {
 	for (let i = 0; i < 100; i++) {
-		const f = page.frame({ name });
+		const handle = await page
+			.locator(`#${mountId} iframe`)
+			.first()
+			.elementHandle({ timeout: 200 })
+			.catch(() => null);
+		const f = handle ? await handle.contentFrame() : null;
 		if (
 			f &&
 			(await f
@@ -297,7 +309,7 @@ async function waitFrame(page, name) {
 			return f;
 		await page.waitForTimeout(200);
 	}
-	throw new Error(`no ${name} frame`);
+	throw new Error(`no card field frame in #${mountId}`);
 }
 
 async function fillCard(o, form, fields, card) {
@@ -615,8 +627,12 @@ await scenario(
 /** What the stage shows: the gift pill over the video, and the chat's gift lines. */
 async function stageGifts(o) {
 	return o.watch.evaluate(() => ({
-		pills: [...document.querySelectorAll('[data-float="gift"]')].map((e) => e.textContent?.trim() ?? ""),
-		chat: [...document.querySelectorAll("[data-gift]")].map((e) => e.textContent?.trim() ?? ""),
+		pills: [...document.querySelectorAll('[data-float="gift"]')].map(
+			(e) => e.textContent?.trim() ?? "",
+		),
+		chat: [...document.querySelectorAll("[data-gift]")].map(
+			(e) => e.textContent?.trim() ?? "",
+		),
 	}));
 }
 
@@ -624,7 +640,9 @@ async function stageGifts(o) {
 async function openChat(o) {
 	const show = o.watch.getByRole("button", { name: "Show chat" });
 	if ((await show.count()) > 0) await show.click();
-	await o.watch.waitForSelector('[data-testid="live-room-panel"]', { timeout: 10_000 });
+	await o.watch.waitForSelector('[data-testid="live-room-panel"]', {
+		timeout: 10_000,
+	});
 	await o.page.waitForTimeout(300);
 }
 
@@ -635,12 +653,20 @@ await scenario(
 		const o = await open(browser, "named");
 		try {
 			const form = await formOf(o);
-			const box = form.getByRole("checkbox", { name: "Show my name on screen" });
+			const box = form.getByRole("checkbox", {
+				name: "Show my name on screen",
+			});
 			assert.equal(await box.isChecked(), false, "the box starts unticked");
 			const notice = await form.getByTestId("live-gift-notice").innerText();
-			assert.match(notice, /show their amount briefly over the video and stay in this stream’s chat/);
+			assert.match(
+				notice,
+				/show their amount briefly over the video and stay in this stream’s chat/,
+			);
 			await o.page.screenshot({ path: `${OUT}/named-1-panel.png` });
-			const fields = await toCard(o, form, { showName: true, donor: NAMED_DONOR });
+			const fields = await toCard(o, form, {
+				showName: true,
+				donor: NAMED_DONOR,
+			});
 			assert.match(
 				await form.getByTestId("live-gift-summary").innerText(),
 				/Marisol Q\. · \$25\.00/,
@@ -648,33 +674,56 @@ await scenario(
 			);
 			await fillCard(o, form, fields, SUCCESS);
 			await pay(o, form);
-			await form.waitForSelector("text=Thank you for your gift!", { timeout: 45_000 });
-			for (let i = 0; i < 40 && gifts(o).length === 0; i++) await o.page.waitForTimeout(250);
+			await form.waitForSelector("text=Thank you for your gift!", {
+				timeout: 45_000,
+			});
+			for (let i = 0; i < 40 && gifts(o).length === 0; i++)
+				await o.page.waitForTimeout(250);
 			let shown = await stageGifts(o);
 			for (let i = 0; i < 20 && shown.pills.length === 0; i++) {
 				await o.page.waitForTimeout(100);
 				shown = await stageGifts(o);
 			}
 			await o.page.screenshot({ path: `${OUT}/named-2-float.png` });
-			assert.deepEqual(shown.pills, ["Marisol Q. · $25"], "the pill over the video names the giver with the amount");
+			assert.deepEqual(
+				shown.pills,
+				["Marisol Q. · $25"],
+				"the pill over the video names the giver with the amount",
+			);
 			await form.getByRole("button", { name: "Close" }).click();
 			await o.page.waitForTimeout(500);
 			await openChat(o);
 			shown = await stageGifts(o);
 			await o.page.screenshot({ path: `${OUT}/named-3-chat.png` });
-			assert.ok(shown.chat.some((t) => t.includes("Marisol Q. gave $25")), `the chat names the giver: ${JSON.stringify(shown.chat)}`);
+			assert.ok(
+				shown.chat.some((t) => t.includes("Marisol Q. gave $25")),
+				`the chat names the giver: ${JSON.stringify(shown.chat)}`,
+			);
 			const after = counts();
-			assert.equal(after.donations, before.donations + 1, "one donation recorded");
+			assert.equal(
+				after.donations,
+				before.donations + 1,
+				"one donation recorded",
+			);
 			assert.equal(after.gifts, before.gifts + 1, "one live gift recorded");
 			const row = sql(
 				`select d.id, d.is_anonymous, d.donor_name from donations d where d.church_id='${CHURCH}' order by d.created_at desc limit 1`,
 			).split("\t");
-			const gift = sql(`select show_name, amount_display from streaming_live_gifts where donation_id='${row[0]}'`).split("\t");
+			const gift = sql(
+				`select show_name, amount_display from streaming_live_gifts where donation_id='${row[0]}'`,
+			).split("\t");
 			assert.equal(row[1], "f", "not anonymous");
 			assert.equal(gift[0], "t", "the gift's row records that it was named");
 			const g = gifts(o).find((m) => m.id === `donation-${row[0]}`);
 			assert.ok(g, "the room delivered this donation's gift");
-			assert.deepEqual(Object.keys(g).sort(), ["amount_display", "at", "id", "kind", "name", "type"]);
+			assert.deepEqual(Object.keys(g).sort(), [
+				"amount_display",
+				"at",
+				"id",
+				"kind",
+				"name",
+				"type",
+			]);
 			assert.equal(g.name, "Marisol Q.");
 			assert.equal(g.amount_display, "$25");
 			// First name and last initial only: the full last name and the email reach no viewer surface.
@@ -684,9 +733,16 @@ await scenario(
 				readFileSync(ROOM_LOG, "utf8"),
 			].join("\n");
 			for (const x of [NAMED_DONOR.last, NAMED_DONOR.email])
-				assert.ok(!viewerVisible.includes(x), `"${x}" never reaches a viewer surface`);
+				assert.ok(
+					!viewerVisible.includes(x),
+					`"${x}" never reaches a viewer surface`,
+				);
 			assert.deepEqual(violations(o), [], "no CSP violations");
-			return { room_frame: g, live_gift: { show_name: gift[0], amount_display: gift[1] }, stage: shown };
+			return {
+				room_frame: g,
+				live_gift: { show_name: gift[0], amount_display: gift[1] },
+				stage: shown,
+			};
 		} finally {
 			closing.push(o.context);
 		}
@@ -702,27 +758,42 @@ await scenario(
 		try {
 			const form = await formOf(o);
 			// A donor who first asks to be shown, then gives anonymously: the gift must still be nameless.
-			await form.getByRole("checkbox", { name: "Show my name on screen" }).check();
+			await form
+				.getByRole("checkbox", { name: "Show my name on screen" })
+				.check();
 			await form.getByRole("switch", { name: /donate anonymously/i }).click();
 			assert.equal(
-				await form.getByRole("checkbox", { name: "Show my name on screen" }).count(),
+				await form
+					.getByRole("checkbox", { name: "Show my name on screen" })
+					.count(),
 				0,
 				"no name-on-screen choice for an anonymous gift",
 			);
-			assert.match(await form.getByTestId("live-gift-notice").innerText(), /without your name/);
+			assert.match(
+				await form.getByTestId("live-gift-notice").innerText(),
+				/without your name/,
+			);
 			await form.getByRole("switch", { name: /donate anonymously/i }).click();
 			assert.equal(
-				await form.getByRole("checkbox", { name: "Show my name on screen" }).isChecked(),
+				await form
+					.getByRole("checkbox", { name: "Show my name on screen" })
+					.isChecked(),
 				false,
 				"the earlier tick did not survive going anonymous",
 			);
 			// Back to named and anonymous again, as a donor might: the gift stays nameless.
 			const fields = await toCard(o, form, { anonymous: true });
-			assert.match(await form.getByTestId("live-gift-summary").innerText(), /\$25\.00, no name/);
+			assert.match(
+				await form.getByTestId("live-gift-summary").innerText(),
+				/\$25\.00, no name/,
+			);
 			await fillCard(o, form, fields, SUCCESS);
 			await pay(o, form);
-			await form.waitForSelector("text=Thank you for your gift!", { timeout: 45_000 });
-			for (let i = 0; i < 40 && gifts(o).length === 0; i++) await o.page.waitForTimeout(250);
+			await form.waitForSelector("text=Thank you for your gift!", {
+				timeout: 45_000,
+			});
+			for (let i = 0; i < 40 && gifts(o).length === 0; i++)
+				await o.page.waitForTimeout(250);
 			let shown = await stageGifts(o);
 			for (let i = 0; i < 20 && shown.pills.length === 0; i++) {
 				await o.page.waitForTimeout(100);
@@ -734,19 +805,32 @@ await scenario(
 			await o.page.waitForTimeout(500);
 			await openChat(o);
 			shown = await stageGifts(o);
-			assert.ok(shown.chat.some((t) => t.includes("A gift of $25 was given")), JSON.stringify(shown.chat));
+			assert.ok(
+				shown.chat.some((t) => t.includes("A gift of $25 was given")),
+				JSON.stringify(shown.chat),
+			);
 			const after = counts();
-			assert.equal(after.donations, before.donations + 1, "one donation recorded");
+			assert.equal(
+				after.donations,
+				before.donations + 1,
+				"one donation recorded",
+			);
 			const row = sql(
 				`select d.id, d.is_anonymous, coalesce(d.donor_email,'<null>') from donations d where d.church_id='${CHURCH}' order by d.created_at desc limit 1`,
 			).split("\t");
 			assert.equal(row[1], "t", "saved as anonymous");
 			assert.equal(row[2], "<null>", "no donor email kept");
-			const gift = sql(`select show_name from streaming_live_gifts where donation_id='${row[0]}'`);
+			const gift = sql(
+				`select show_name from streaming_live_gifts where donation_id='${row[0]}'`,
+			);
 			assert.equal(gift, "f", "the gift was not named");
 			const g = gifts(o).find((m) => m.id === `donation-${row[0]}`);
 			assert.ok(g, "the room delivered this donation's gift");
-			assert.deepEqual(Object.keys(g).sort(), ["amount_display", "at", "id", "kind", "type"], "no name in the frame");
+			assert.deepEqual(
+				Object.keys(g).sort(),
+				["amount_display", "at", "id", "kind", "type"],
+				"no name in the frame",
+			);
 			assert.deepEqual(violations(o), [], "no CSP violations");
 			return { room_frame: g, stage: shown };
 		} finally {
@@ -800,10 +884,11 @@ await scenario(
 			const confirm = o.seen.embed.find((r) => r.path.endsWith("/confirm"));
 			assert.equal(confirm?.status, 402, "confirm answers 402");
 			assert.deepEqual(violations(o), [], "no CSP violations");
-			assert.doesNotMatch(
-				text,
-				/stax|blockchyp|fattmerchant|processor/i,
-				"no vendor named to the donor",
+			assert.doesNotMatch(text, /processor/i, "no processor mentioned");
+			assert.deepEqual(
+				processorBrandWords(text),
+				[],
+				"no processor named to the donor",
 			);
 			return {
 				confirm_status: confirm?.status,

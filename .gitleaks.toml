@@ -75,7 +75,7 @@ regexes = [
     # documents as "example, not real"
     '''pk_live_8xK2zQ9m[A-Za-z0-9_]*''',
     '''sk_live_8xK2zQ9m[A-Za-z0-9_]*''',
-    # Generic NMI sandbox card metadata (never a secret)
+    # Generic sandbox test card number (never a secret)
     '''4111\s*1111\s*1111\s*1111''',
     '''4111111111111111''',
 ]

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { processorBrandWords } from "../tests/processor-brands";
 import { emitDonationEvent } from "./events.js";
 
 describe("emitDonationEvent", () => {
@@ -217,7 +218,7 @@ describe("emitDonationEvent", () => {
 			retryable: true,
 		});
 		const json = JSON.stringify(events[0]?.detail);
-		expect(json).not.toMatch(/\bNMI\b/i);
+		expect(processorBrandWords(json)).toEqual([]);
 		expect(json).not.toMatch(/\bPlaid\b/i);
 	});
 });

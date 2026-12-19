@@ -24,7 +24,7 @@ Run from the donations-embed package root::
     SANDBOX_JSON=/tmp/sandbox.json uv run python sandbox/validate.py
 
 NETWORK BOUNDARY: the listed/get/refund all hit the live backend; the
-refund cascades to a real ``sandbox.nmi.com`` partial-refund call.
+refund cascades to a real partial-refund call on the processor's sandbox.
 """
 
 from __future__ import annotations
@@ -143,8 +143,8 @@ async def main() -> None:
         )
 
         # 3. refund_donation — issue a real 1¢ partial refund. The embed
-        # forwards this to sandbox.nmi.com/api/transact.php with type=refund;
-        # the response carries a real processor_refund_id.
+        # forwards this to the processor's sandbox as a refund; the response
+        # carries a real processor_refund_id.
         refund = await cli.refund_donation(
             target.id,
             amount_cents=1,

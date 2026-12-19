@@ -1,0 +1,18 @@
+# SHA-256 (hex) of each payment-processor brand word, lower case, no newline.
+#
+# 1st Flock is payment-processor agnostic: no processor brand may appear
+# anywhere in this repository or in anything it ships, and a donor must never
+# see one. The brand words are therefore kept here only as hashes. The vendor
+# leak gate (ci/gates/vendor-leak-scan.sh), the SDK unit tests and the smoke
+# suites split text into words, hash each word and fail on a match.
+#
+# Adding a word: printf '%s' 'word' | shasum -a 256
+# The hash is not a secret (a dictionary reverses it); it only keeps the word
+# itself out of the text.
+c6806e4506da88af217f14e6edc370999352667aeb96be2f5e670a7201ff990f
+9ea35284f5f6208692f208e7bb9a1cf6c131ab43cca3fd55cfba9da6fb06ed6b
+f15cbb0dd2529c45f7a971fe703a2be4b10dd3387f5e367ee2c0a0b6e142866e
+0efd4e88ae312d98578e1be87428c9e0db59077d25abdebbd13cb1d0a2029fe0
+465bb5d04439cec250a49f452b81968927698bd020284fd43bcc3a8c01712ed8
+56ad014985c5f63cec6d49b4a22a3101f26e3a53a24f6bf7e94e92c1b31f5344
+72f4031899de7f48299b13fb50aec7426eb00140a3a32a5c3a29aa960329b5d5

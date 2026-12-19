@@ -295,7 +295,7 @@ export function buildOnCreateDonation(
 
 		// 4. Payment block. ACH path is identifiable by the presence of
 		//    plaid_public_token in the payload; everything else goes
-		//    through the card path with the tokenized Stax payment method.
+		//    through the card path with the processor-tokenized payment method.
 		const paymentMethodType: PaymentMethodType =
 			(data.payment_method_type as PaymentMethodType | undefined) === "ach"
 				? "ach"
@@ -344,7 +344,7 @@ export function buildOnCreateDonation(
 				type: "card",
 				card_token: tr.id,
 				processor_customer_id: tr.customer_id,
-				// The Stax browser token exposes last4 + brand but NOT expiry;
+				// The processor's browser token exposes last4 + brand but NOT expiry;
 				// the server recovers exp from the stored payment method.
 				...(tr.card_last_four && tr.card_brand
 					? {

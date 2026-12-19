@@ -86,17 +86,16 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
     await expect(root.locator("#fst-payments-card-expiry")).toBeVisible({
       timeout: 20_000,
     });
-    const hosted = async (name: string) => {
-      await expect
-        .poll(
-          async () => (await page.frame({ name })?.locator("input").count()) ?? 0,
-          { message: `the processor's ${name} field loads`, timeout: 30_000 },
-        )
-        .toBeGreaterThan(0);
-      return page.frame({ name })!;
+    // Each hosted field is found by the id of the mount point our form gives
+    // it, never by the iframe's own name, which the processor chooses.
+    const hosted = (mountId: string) => {
+      const frame = root.frameLocator(`#${mountId} iframe`).first();
+      return expect(frame.locator("input").first())
+        .toBeAttached({ timeout: 30_000 })
+        .then(() => frame);
     };
-    const numberFrame = await hosted("staxjs-number-fst-payments-card-number");
-    const cvvFrame = await hosted("staxjs-cvv-fst-payments-card-cvv");
+    const numberFrame = await hosted("fst-payments-card-number");
+    const cvvFrame = await hosted("fst-payments-card-cvv");
     await root
       .locator("#fst-payments-card-name")
       .fill(`${DONOR.firstName} ${DONOR.lastName}`);
