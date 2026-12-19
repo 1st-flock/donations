@@ -112,6 +112,13 @@ export interface EmbedConfig {
 	funds: EmbedFund[];
 	rates: EmbedRates;
 	card_tokenization_public_key: string;
+	/**
+	 * Where the card tokenizer script lives and the window global it defines
+	 * (see `processor-sdk.ts`). Optional: an API from before these fields
+	 * leaves them out, and the card form then cannot load.
+	 */
+	card_tokenizer_script_url?: string | null;
+	card_tokenizer_global?: string | null;
 	tax: EmbedTax;
 	payment_methods?: EmbedPaymentMethods;
 	/**
@@ -133,6 +140,13 @@ export interface SessionCreated {
 	session_id: string;
 	expires_at: string;
 	card_tokenization_public_key: string;
+	/**
+	 * Where the card tokenizer script lives and the window global it defines
+	 * (see `processor-sdk.ts`). Optional: an API from before these fields
+	 * leaves them out, and the card form then cannot load.
+	 */
+	card_tokenizer_script_url?: string | null;
+	card_tokenizer_global?: string | null;
 	bank_link_token?: string | null;
 }
 

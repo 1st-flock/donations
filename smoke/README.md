@@ -112,7 +112,7 @@ The first run takes ~3 min (Chromium download). Subsequent runs are ~90s.
 | Serve `fixtures/donor-page.html` on `localhost:5174` | Static HTTP server in `globalSetup`               | preview reachable |
 | Visit page in Chromium                            | `page.goto("http://localhost:5174")`                 | `<flock-donate>` element registers |
 | Walk amount → frequency → fund → cover-fees → donor → payment | Click sequence on shadow-DOM testids       | each step advances |
-| Tokenize sandbox card via Collect.js              | the processor's hosted collection script iframe inside payment-step           | `card-token-status` becomes "Saved" |
+| Tokenize sandbox card                             | the processor's hosted card-field iframes inside the payment step | `card-token-status` becomes "Saved" |
 | Confirm                                           | `POST /v1/embed/sessions/:id/confirm`               | `confirmation_id`, `donation_id` in response |
 | Wait for `donation.completed` webhook             | Poll local receiver JSONL for matching event_type   | event arrives < 60s |
 

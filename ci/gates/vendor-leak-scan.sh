@@ -12,10 +12,9 @@
 # comments and URLs included, and is not even named in this script. Those
 # words are listed only as SHA-256 hashes in ci/processor-brands.sha256;
 # every word of every scanned line is hashed and looked up. None of the
-# allowances below apply to them. The self-contained CDN bundle
-# (*.iife.global.js) is still excluded below: it inlines
-# @1st-flock/payments, which names the processor until its processor-neutral
-# release is adopted here; include it then.
+# allowances below apply to them, and the self-contained CDN bundle
+# (*.iife.global.js), exempt from the other vendor names, is scanned for
+# processor brands too.
 #
 # This gate scans the package's shipped artifacts for those vendor names
 # and fails the publish if any are found in customer-facing context. We
@@ -60,6 +59,8 @@ VENDOR_REGEX="\b($(IFS='|'; echo "${VENDORS[*]}"))\b"
 # fixtures and *_test.* / test_* files because vendor names in test data
 # are intentional (we test how we handle vendor responses).
 SCAN_FILES=()
+# Scanned for processor brands only (see the CDN-bundle note below).
+BRAND_ONLY_FILES=()
 
 [[ -f "${PKG_PATH}/README.md" ]] && SCAN_FILES+=("${PKG_PATH}/README.md")
 
@@ -75,11 +76,15 @@ case "${PACKAGE_TYPE}" in
     # `throw new Error("Plaid not loaded")`) are unavoidable. The ESM
     # bundle keeps those deps as externals and is still scanned, so any
     # FIRST-PARTY vendor leak still gets caught — only the inlined-deps
-    # bundle is exempted.
+    # bundle is exempted from them. It is still scanned for processor
+    # brands, which no inlined dependency may carry either.
     if [[ -d "${PKG_PATH}/dist" ]]; then
       while IFS= read -r -d '' f; do
         SCAN_FILES+=("${f}")
       done < <(find "${PKG_PATH}/dist" -type f \( -name '*.js' -o -name '*.cjs' -o -name '*.mjs' -o -name '*.d.ts' -o -name '*.d.cts' -o -name '*.css' \) -not -name '*.iife.global.js' -print0)
+      while IFS= read -r -d '' f; do
+        BRAND_ONLY_FILES+=("${f}")
+      done < <(find "${PKG_PATH}/dist" -type f -name '*.iife.global.js' -print0)
     fi
     # src/ — scan but skip test files.
     if [[ -d "${PKG_PATH}/src" ]]; then
@@ -117,7 +122,7 @@ if [[ "${#SCAN_FILES[@]}" -eq 0 ]]; then
   exit 0
 fi
 
-echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]} and processor brands"
+echo "vendor-leak-scan: scanning ${#SCAN_FILES[@]} files for ${VENDORS[*]} and processor brands, ${#BRAND_ONLY_FILES[@]} more for processor brands only"
 
 # We use python to do the actual scan because we need to distinguish
 # "vendor name in a comment" from "vendor name in a string literal" —
@@ -142,7 +147,14 @@ import sys
 
 regex_src = sys.argv[1]
 brand_hashes_file = sys.argv[2]
-files = sys.argv[3:]
+rest = sys.argv[3:]
+# Files after the "--brand-only" marker are checked for processor brands only.
+if "--brand-only" in rest:
+    cut = rest.index("--brand-only")
+    files, brand_only = rest[:cut], set(rest[cut + 1:])
+    files = files + rest[cut + 1:]
+else:
+    files, brand_only = rest, set()
 regex = re.compile(regex_src)
 
 with open(brand_hashes_file, "r", encoding="utf-8") as f:
@@ -185,6 +197,8 @@ for path in files:
                     # Report the line number only: printing the line or the
                     # word would put the brand into the CI log.
                     leaks.append((path, lineno, None, "processor brand"))
+                    continue
+                if path in brand_only:
                     continue
                 m = regex.search(line)
                 if not m:
@@ -246,7 +260,7 @@ if leaks:
 PY
 
 set +e
-LEAK_REPORT="$(python3 "${SCANNER_PY}" "${VENDOR_REGEX}" "${BRAND_HASHES_FILE}" "${SCAN_FILES[@]}")"
+LEAK_REPORT="$(python3 "${SCANNER_PY}" "${VENDOR_REGEX}" "${BRAND_HASHES_FILE}" "${SCAN_FILES[@]}" --brand-only ${BRAND_ONLY_FILES[@]+"${BRAND_ONLY_FILES[@]}"})"
 status=$?
 set -e
 

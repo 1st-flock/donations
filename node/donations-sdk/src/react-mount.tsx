@@ -34,13 +34,13 @@ import type { TokenizeResult } from "@1st-flock/payments";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-
 import type {
 	BackendClient,
 	ConfirmAllocation,
 	ConfirmInput,
 	EmbedConfig,
 } from "./api/backend-client.js";
+import { processorSdkFrom } from "./processor-sdk.js";
 
 // ---------------------------------------------------------------------------
 // Theme handling
@@ -592,11 +592,13 @@ export function mountDonationFlow(opts: MountOptions): MountedFlow {
 			current.config,
 			sessionRef,
 		);
+		const processorSdk = processorSdkFrom(current.config);
 		const provider = (
 			<DonationProvider
 				mode="guest"
 				churchId={pageInfo.church_id}
 				processorPublicKey={pageInfo.processor_public_key}
+				{...(processorSdk ? { processorSdk } : {})}
 				getPlatformFees={buildGetPlatformFees(current.config)}
 				getFeePreview={buildGetFeePreview(current.backend)}
 				getPlaidLinkToken={buildGetPlaidLinkToken(current.backend, sessionRef)}
