@@ -283,17 +283,19 @@ async function toReview(
 async function toCard(o, form, opts = {}) {
 	await toReview(o, form, opts);
 	await form.waitForSelector("#fst-payments-card-expiry", { timeout: 20_000 });
-	const num = await waitFrame(o.page, "fst-payments-card-number");
-	const cvv = await waitFrame(o.page, "fst-payments-card-cvv");
+	const num = await waitFrame(form, "fst-payments-card-number");
+	const cvv = await waitFrame(form, "fst-payments-card-cvv");
 	return { num, cvv };
 }
 
 // The processor's script puts each hosted card field (number, CVV) in an
 // iframe inside the mount point our form gives it. Found by that mount
 // point's id, never by the iframe's own name, which the processor chooses.
-async function waitFrame(page, mountId) {
+// `form` is the give frame itself: the mount points live inside it, so a
+// page-level locator (which does not enter iframes) would never see them.
+async function waitFrame(form, mountId) {
 	for (let i = 0; i < 100; i++) {
-		const handle = await page
+		const handle = await form
 			.locator(`#${mountId} iframe`)
 			.first()
 			.elementHandle({ timeout: 200 })
@@ -307,7 +309,7 @@ async function waitFrame(page, mountId) {
 				.catch(() => 0)) > 0
 		)
 			return f;
-		await page.waitForTimeout(200);
+		await form.waitForTimeout(200);
 	}
 	throw new Error(`no card field frame in #${mountId}`);
 }
@@ -886,7 +888,7 @@ await scenario(
 			assert.deepEqual(violations(o), [], "no CSP violations");
 			assert.doesNotMatch(text, /processor/i, "no processor mentioned");
 			assert.deepEqual(
-				processorBrandWords(text),
+				processorBrandWords(text, { substrings: true }),
 				[],
 				"no processor named to the donor",
 			);

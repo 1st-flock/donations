@@ -43,8 +43,8 @@ inside the SDK repos.
 **Requirements:**
 - A local Postgres at `localhost:5433` (the test DB used by main-api).
 - `main-api/.env` with the payment processor's platform API key and
-  tokenization key and `PLAID_*` set to **sandbox** values (main-api's
-  `.env.example` names them).
+  tokenization key (under the names main-api's settings and its sandbox
+  orchestrator read) and `PLAID_*` set to **sandbox** values.
 - Python 3.13 + `uv` installed.
 
 **Run:**

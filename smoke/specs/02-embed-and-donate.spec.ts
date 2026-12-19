@@ -89,7 +89,7 @@ test.describe("Phase C + D — donor walks the embed and gives $5", () => {
     // Each hosted field is found by the id of the mount point our form gives
     // it, never by the iframe's own name, which the processor chooses.
     const hosted = (mountId: string) => {
-      const frame = root.frameLocator(`#${mountId} iframe`).first();
+      const frame = root.locator(`#${mountId} iframe`).first().contentFrame();
       return expect(frame.locator("input").first())
         .toBeAttached({ timeout: 30_000 })
         .then(() => frame);

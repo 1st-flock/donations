@@ -19,16 +19,16 @@ The three artifacts version independently, but their initial GA releases ship to
 
 ## Unreleased
 
-Browser embed package (`@1st-flock/donations-embed`).
+Browser embed package (`@1st-flock/donations-embed`), npm and CDN.
 
-### Removed
+### Removed (breaking)
 - The `CARD_TOKENIZATION_SCRIPT_URL`, `CARD_TOKENIZATION_SCRIPT_SRI` and
-  `CARD_TOKENIZATION_TRUSTED_ORIGIN` exports. The embed never used them: the
-  card form loads its secure card fields itself, and which script it loads is
-  set by 1st Flock, so a fixed value in the package could only go out of date.
-  If your page has a Content-Security-Policy, follow the
-  [CSP recipe](./compliance#csp-and-sri-recipe) rather than a value copied
-  from the package.
+  `CARD_TOKENIZATION_TRUSTED_ORIGIN` exports, from the npm package and from
+  the CDN global `FlockDonate`. The embed never used them: the card form loads
+  its secure card fields itself, and which script it loads is set by 1st
+  Flock, so a fixed value in the package could only go out of date. Code that
+  imports them stops compiling; code that reads them from `FlockDonate` gets
+  `undefined`.
 
 ## Documentation correction — 2026-10-18
 

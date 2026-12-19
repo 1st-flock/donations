@@ -21,6 +21,7 @@ describe("processor brand matcher", () => {
 		expect(match("acmepay-number-fst-card")).toEqual(["acmepay"]);
 		expect(match("useAcmepayJs")).toEqual(["Acmepay"]);
 		expect(match("ACMEPAY_API_KEY")).toEqual(["ACMEPAY"]);
+		expect(match("ACMEPAYClient")).toEqual(["ACMEPAY"]);
 	});
 
 	it("does not match a listed word inside a longer word", () => {

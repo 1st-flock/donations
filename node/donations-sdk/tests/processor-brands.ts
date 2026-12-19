@@ -31,7 +31,9 @@ function words(text: string): string[] {
 	for (const token of text.split(/[^A-Za-z0-9]+/)) {
 		if (!token) continue;
 		out.push(token);
-		const parts = token.split(/(?<=[a-z0-9])(?=[A-Z])/);
+		const parts = token.split(
+			/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/,
+		);
 		if (parts.length > 1) out.push(...parts);
 	}
 	return out;

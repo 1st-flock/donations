@@ -2,8 +2,10 @@
 #
 # 1st Flock is payment-processor agnostic: no processor brand may appear
 # anywhere in this repository or in anything it ships, and a donor must never
-# see one. The brand words are therefore kept here only as hashes. The vendor
-# leak gate (ci/gates/vendor-leak-scan.sh), the SDK unit tests and the smoke
+# see one. (Known gap: the CDN bundle inlines @1st-flock/payments, which still
+# names the processor until its processor-neutral release is adopted here.)
+# The brand words are therefore kept here only as hashes. The vendor leak gate
+# (ci/gates/vendor-leak-scan.sh), the SDK unit tests and the smoke
 # suites split text into words, hash each word and fail on a match.
 #
 # Adding a word: printf '%s' 'word' | shasum -a 256

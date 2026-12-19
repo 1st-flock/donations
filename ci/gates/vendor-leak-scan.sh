@@ -12,7 +12,10 @@
 # comments and URLs included, and is not even named in this script. Those
 # words are listed only as SHA-256 hashes in ci/processor-brands.sha256;
 # every word of every scanned line is hashed and looked up. None of the
-# allowances below apply to them.
+# allowances below apply to them. The self-contained CDN bundle
+# (*.iife.global.js) is still excluded below: it inlines
+# @1st-flock/payments, which names the processor until its processor-neutral
+# release is adopted here; include it then.
 #
 # This gate scans the package's shipped artifacts for those vendor names
 # and fails the publish if any are found in customer-facing context. We
@@ -44,7 +47,7 @@ VENDORS=(Plaid Cloudflare Anthropic Stripe Braintree Adyen)
 
 # Payment-processor brand words, as SHA-256 hashes (see header).
 BRAND_HASHES_FILE="${REPO_ROOT}/ci/processor-brands.sha256"
-if ! grep -qE '^[0-9a-f]{64}$' "${BRAND_HASHES_FILE}"; then
+if ! tr -d '\r' < "${BRAND_HASHES_FILE}" | grep -qE '^[0-9a-f]{64}$'; then
   echo "ERROR: no processor brand hashes in ${BRAND_HASHES_FILE}" >&2
   exit 110
 fi
@@ -148,7 +151,7 @@ with open(brand_hashes_file, "r", encoding="utf-8") as f:
     }
 
 WORD_SPLIT = re.compile(r"[^A-Za-z0-9]+")
-CAMEL_SPLIT = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+CAMEL_SPLIT = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
 def brand_words(line):
