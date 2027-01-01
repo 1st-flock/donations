@@ -175,7 +175,7 @@ For everything else, contact us:
 - **Documentation feedback** — open a GitHub issue on the docs repo (link in the footer of any docs page).
 - **Integration questions** — [developers@1stflock.com](mailto:developers@1stflock.com).
 - **Outages or incidents** — [support@1stflock.com](mailto:support@1stflock.com), 24/7.
-- **Security disclosures** — [security@1stflock.com](mailto:security@1stflock.com). PGP key on the [security page](https://1stflock.com/security).
+- **Security disclosures** — [compliance@1stflock.com](mailto:compliance@1stflock.com).
 - **Compliance and SAQ A questions** — [compliance@1stflock.com](mailto:compliance@1stflock.com).
 
 For real-time integration support, your account manager can grant access to a private Slack channel — ask them.

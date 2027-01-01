@@ -349,7 +349,7 @@ Initial general-availability release.
 
 ### Documentation
 
-- Complete documentation set published at [https://1stflock.com/docs/donations-embed](https://1stflock.com/docs/donations-embed):
+- Complete documentation set published at [https://1stflock.com/developers/donations-sdk](https://1stflock.com/developers/donations-sdk):
   - [Getting Started](./getting-started) — 5-minute Quickstart.
   - [Browser Embed](./browser-embed) — full attribute reference.
   - [Server SDKs](./server-sdks) — three language sub-docs.

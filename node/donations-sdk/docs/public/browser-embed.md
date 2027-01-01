@@ -209,7 +209,7 @@ Maximum donation amount, in **dollars**. The donor cannot submit anything above 
 
 ### `language`
 
-A BCP-47 language tag for the embed UI. Currently supports `en` (default). Additional languages are tracked on the [public roadmap](https://1stflock.com/roadmap).
+A BCP-47 language tag for the embed UI. Currently supports `en` (default). Additional languages are planned; contact [support@1stflock.com](mailto:support@1stflock.com) if your organization needs another locale.
 
 ### `data-no-analytics`
 

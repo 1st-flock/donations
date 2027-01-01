@@ -131,8 +131,8 @@ For sandbox / test-mode integrations, replace the `src` host with `https://sandb
 | Data | Where it is stored | Encryption |
 | --- | --- | --- |
 | Donor PII (name, email, address) | 1st Flock managed databases in the United States. | TLS 1.2+ in transit, AES-256 at rest. |
-| Card details (PAN, expiry, CVV) | A PCI DSS Level 1 certified third-party vault. **Never** stored by 1st Flock. | TLS 1.2+ in transit, vendor-side AES-256 at rest. |
-| ACH bank details (routing, account) | A PCI DSS Level 1 certified third-party vault. **Never** stored by 1st Flock. | TLS 1.2+ in transit, vendor-side AES-256 at rest. |
+| Card details (PAN, expiry, CVV) | Our PCI DSS Level 1 certified payment processor's vault. **Never** stored by 1st Flock. | TLS 1.2+ in transit, vendor-side AES-256 at rest. |
+| ACH bank details (routing, account) | Our PCI DSS Level 1 certified payment processor's vault. **Never** stored by 1st Flock. | TLS 1.2+ in transit, vendor-side AES-256 at rest. |
 | Donation records (amount, fund, status, timestamps) | 1st Flock managed databases in the United States. | TLS 1.2+ in transit, AES-256 at rest. |
 | Receipt PDFs and donor statements | 1st Flock managed object storage in the United States. | TLS 1.2+ in transit, AES-256 at rest. |
 | Webhook signing secrets | 1st Flock managed secrets store. | Encrypted at rest with KMS-managed keys; not retrievable in plaintext after creation. |
@@ -215,7 +215,7 @@ Notifications about platform changes, planned maintenance, deprecation timelines
 
 This documentation is intentionally vendor-neutral. The underlying tokenisation vault, payment gateway, and infrastructure providers are implementation details that may change over time without notice to you. The vendor-neutral identifiers in our API responses (`processor_transaction_id`, `processor_refund_id`, `processor_subscription_id`) are stable across vendor changes. The webhook event payloads and HTTP error envelopes are stable across vendor changes. The SDKs are stable across vendor changes.
 
-In other words: nothing in your integration code should ever need to know who the underlying vendor is. If you find yourself wanting to look it up, please [open a ticket](https://1stflock.com/support) — we want to know about whatever leak made you feel that need so we can plug it.
+In other words: nothing in your integration code should ever need to know who the underlying vendor is. If you find yourself wanting to look it up, please [contact us](https://1stflock.com/contact) — we want to know about whatever leak made you feel that need so we can plug it.
 
 ## Compliance summary downloads
 
