@@ -17,6 +17,15 @@ Release notes for the Donations Embed — covering the API, the browser embed bu
 
 The three artifacts version independently, but their initial GA releases ship together as v1.0.0. Future entries will note which artifact a change applies to.
 
+## Documentation correction — 2027-01-01
+
+The compliance notes now say who holds which PCI status: card data is handled by
+our PCI DSS Level 1 certified payment processor, and 1st Flock completes its own
+PCI self-assessment (SAQ). References to Hub compliance downloads and the trust
+footer are corrected. The SAQ A notes no longer state a question count, and now
+distinguish the yearly questionnaire from the quarterly scans. No code or API
+changes.
+
 ## v1.8.0 — 2026-12-19
 
 Browser embed package (`@1st-flock/donations-embed`), npm and CDN. No API
@@ -326,8 +335,8 @@ Initial general-availability release.
 
 #### Compliance and security
 
-- **PCI DSS Level 1 Service Provider** certification annual cycle.
-- **SAQ A pre-filled PDF generator** in the Hub for customer self-assessment.
+- **PCI DSS** — card data is handled by our PCI DSS Level 1 certified payment processor, and 1st Flock completes its own PCI self-assessment (SAQ).
+- **SAQ A guidance** for customer self-assessment in [Compliance & Security](./compliance#annual-self-assessment).
 - **Data Processing Addendum (DPA)** pre-signed in the Hub.
 - **Subprocessor list** under Hub privacy settings.
 - **CSP and SRI guidance** in [Compliance & Security](./compliance#csp-and-sri-recipe).
@@ -340,7 +349,7 @@ Initial general-availability release.
 
 ### Documentation
 
-- Complete documentation set published at [https://1stflock.com/docs/donations-embed](https://1stflock.com/docs/donations-embed):
+- Complete documentation set published at [https://1stflock.com/developers/donations-sdk](https://1stflock.com/developers/donations-sdk):
   - [Getting Started](./getting-started) — 5-minute Quickstart.
   - [Browser Embed](./browser-embed) — full attribute reference.
   - [Server SDKs](./server-sdks) — three language sub-docs.
