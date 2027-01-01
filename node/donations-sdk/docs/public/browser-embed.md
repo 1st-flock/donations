@@ -224,7 +224,7 @@ When present (any value), suppresses the entire host event stream. Use this when
 
 ### `trust-footer`
 
-When `true` (default), the donor flow renders a small trust footer at the bottom of the card reading "🔒 Bank-grade encryption · PCI DSS Level 1 · Processed by 1st Flock". When `false`, the footer is hidden — useful for white-label deployments where the customer's brand alone should anchor donor confidence.
+Reserved. The embed does not currently render a trust footer, so this attribute has no effect. Existing snippets that set it keep working.
 
 ```html
 <flock-donate
@@ -233,23 +233,9 @@ When `true` (default), the donor flow renders a small trust footer at the bottom
 ></flock-donate>
 ```
 
-The footer can also be hidden at the organisation level by setting `trust_footer_visible: false` in the Hub theme JSON. The HTML attribute (deployment-time) wins over the Hub setting (account-level default), so a single page can override the org default.
-
-> **Note:** The `<FlockDonate>` React wrapper in v1.0.0 does NOT yet expose this prop. To use it from React, set the attribute imperatively via `ref`:
->
-> ```tsx
-> const ref = useRef<HTMLElement>(null);
-> useEffect(() => {
->   ref.current?.setAttribute("trust-footer", "false");
-> }, []);
-> return <FlockDonate ref={ref} publishableKey="..." />;
-> ```
->
-> First-class `trustFooter` prop support is tracked for the next minor release of the React wrapper.
-
 ## React wrapper
 
-The React wrapper exposes the web-component attributes as React props (camelCase) plus typed event handlers (`on*`). The `trust-footer` attribute is the one omission (see the note above for the `ref` workaround).
+The React wrapper exposes the web-component attributes as React props (camelCase) plus typed event handlers (`on*`). The `trust-footer` attribute is the one omission.
 
 ```tsx
 import { FlockDonate } from "@1st-flock/donations-embed-react";

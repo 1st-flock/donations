@@ -14,7 +14,7 @@ related_pages:
 
 # Compliance & Security
 
-The Donations Embed is designed so that integrating it puts you in **PCI DSS SAQ A** scope — the simplest of the PCI self-assessment questionnaires. Donor card data is tokenised inside an isolated iframe loaded from our domain before it ever touches your code, your servers, or any system you operate. This page documents the scope, the annual self-assessment cadence, the Content Security Policy and Subresource Integrity recipes, where data lives, and what you are responsible for.
+The Donations Embed is designed so that integrating it puts you in **PCI DSS SAQ A** scope — the simplest of the PCI self-assessment questionnaires. Card data is handled by our PCI DSS Level 1 certified payment processor, and 1st Flock completes its own PCI self-assessment (SAQ). Card numbers and security codes are entered in isolated iframes and tokenised before anything reaches your servers. This page documents the scope, the annual self-assessment cadence, the Content Security Policy and Subresource Integrity recipes, where data lives, and what you are responsible for.
 
 ## PCI scope
 
@@ -25,35 +25,29 @@ The Payment Card Industry Data Security Standard (PCI DSS) defines several Self-
 - Accept card-not-present transactions only (no in-person card swipes).
 - Have **fully outsourced** all payment processing to a PCI DSS validated third-party service provider.
 - Do not store, process, or transmit account data on their systems.
-- Do not host any HTML or JavaScript that captures account data — the payment form is served entirely from the third-party service provider's domain (in our case, the embed's tokenisation iframe is served from `payments.1stflock.com` for live mode, and `sandbox.payments.1stflock.com` for sandbox / test mode).
+- Do not host any HTML or JavaScript that captures account data — the payment form is served entirely from the third-party service provider's domain (in our case, the card number and security code fields are iframes provided by our payment processor).
 
-SAQ A merchants answer roughly 22 questions per quarter (versus hundreds for SAQ D) and have no on-site assessment requirement. It is by a wide margin the cheapest and fastest way to be PCI compliant.
+SAQ A covers only part of PCI DSS, and the exact list of requirements depends on the version in force. It is typically completed once a year. Some requirements have their own schedule: SAQ A includes external vulnerability scans of your website by a PCI SSC Approved Scanning Vendor at least once every three months.
 
 ### Why your integration qualifies for SAQ A
 
-When a donor enters their card, the card form rendered inside `<flock-donate>` is **not part of your page**. It is rendered inside an iframe loaded from a domain we operate, certified annually under PCI DSS as a Service Provider Level 1: `payments.1stflock.com` for live donations, and `sandbox.payments.1stflock.com` for sandbox / test donations.
+When a donor enters their card, the card number and security code fields inside `<flock-donate>` are **not part of your page**. They are isolated iframes provided by our payment processor. Card data is handled by our PCI DSS Level 1 certified payment processor, and 1st Flock completes its own PCI self-assessment (SAQ). The embed script itself is served from `payments.1stflock.com` for live donations and `sandbox.payments.1stflock.com` for sandbox / test donations.
 
-The card data is tokenised inside that iframe before any field value crosses the iframe boundary. Your page never sees the card number, expiry, or CVV. Your server never sees them. Even our own backend never sees the raw card number — the tokenisation iframe sends them directly to the certified vault, which returns a single-use token that is what eventually flows through our API.
+Your page cannot read the card number or security code, and your server never receives them. The name on the card and the expiry date are entered in fields the embed renders, and are passed to our payment processor with the card. Our own backend never receives the full card number or security code: our payment processor returns a stored payment-method reference, and that reference is what flows through our API.
 
-This pattern is exactly the architecture that the PCI SSC describes as the SAQ A model in their guidance. You are eligible for SAQ A from the moment you paste in the embed snippet.
+This pattern is exactly the architecture that the PCI SSC describes as the SAQ A model in their guidance. Your acquiring bank confirms which questionnaire applies to you.
 
 ### Annual self-assessment
 
-PCI compliance is an **annual** cycle for SAQ A merchants. Once a year (sometime within 12 months of your last attestation), you must:
+SAQ A is typically completed **once a year**. Your acquiring bank confirms the schedule that applies to you. Each time, you:
 
 1. Re-confirm that you still meet the SAQ A eligibility criteria.
-2. Answer the 22 SAQ A questions.
+2. Respond to every requirement in the current version of SAQ A.
 3. Sign the Attestation of Compliance (AoC) and either keep it on file or send it to your acquiring bank if asked.
 
-To make this trivial, the Hub portal provides a pre-filled SAQ A PDF generator under **Donations Embed → Compliance**. It pulls your organisation profile and renders a PDF with most fields pre-filled, including:
+Get the current SAQ A from the PCI Security Standards Council document library or from your acquiring bank. For help describing the embed in your answers, contact [compliance@1stflock.com](mailto:compliance@1stflock.com).
 
-- The certified Service Provider's name (the company providing the underlying processing infrastructure).
-- The list of services in scope.
-- The DSS version and the AoC date.
-
-You only need to fill in your contact information, sign, and date the document. Download the latest PDF from the **Compliance** tab any time.
-
-> **Important:** The pre-filled PDF is a starting point, not legal advice. If your environment includes additional payment paths (e.g. a separate in-person donation counter, or a different giving platform alongside the embed), those may move you out of SAQ A scope and into a different SAQ. When in doubt, consult your acquiring bank or a Qualified Security Assessor (QSA).
+> **Important:** This page is a starting point, not legal advice. If your environment includes additional payment paths (e.g. a separate in-person donation counter, or a different giving platform alongside the embed), those may move you out of SAQ A scope and into a different SAQ. When in doubt, consult your acquiring bank or a Qualified Security Assessor (QSA).
 
 ## CSP and SRI recipe
 
@@ -181,7 +175,7 @@ The signing secret is what gives your endpoint confidence that an inbound delive
 
 ### 3. Use SAQ A self-assessment annually
 
-You are responsible for completing your SAQ A and Attestation of Compliance once every 12 months, regardless of whether your acquiring bank asks for it. The Hub provides the pre-filled PDF; you sign and date it.
+You are responsible for completing your SAQ A and Attestation of Compliance, typically once a year, and for any vulnerability scans it requires. Your acquiring bank confirms what it needs from you and when. You complete, sign and date it.
 
 ### 4. Set up a Content Security Policy
 
@@ -225,12 +219,12 @@ In other words: nothing in your integration code should ever need to know who th
 
 ## Compliance summary downloads
 
-The Hub provides downloadable artifacts for your compliance file:
+Documents for your compliance file:
 
-- **SAQ A pre-filled PDF** — under **Donations Embed → Compliance → SAQ A PDF**.
-- **Service Provider Attestation of Compliance (AoC)** — under **Donations Embed → Compliance → Provider AoC**. Updated annually.
-- **Subprocessor list** — under **Account → Privacy → Subprocessors**. Lists every subprocessor that may handle your data, with their purpose and data-residency commitments.
-- **Data Processing Addendum (DPA)** — under **Account → Privacy → DPA**. Pre-signed; counter-sign and return for your records.
+- **Your SAQ A** — completed and signed by your organisation. See [Annual self-assessment](#annual-self-assessment).
+- **PCI status of the payment service** — card data is handled by our PCI DSS Level 1 certified payment processor, and 1st Flock completes its own PCI self-assessment (SAQ). The Level 1 Attestation of Compliance is our payment processor's document, not 1st Flock's. For PCI documentation questions, contact [compliance@1stflock.com](mailto:compliance@1stflock.com).
+- **Subprocessor list** — Available on request from [compliance@1stflock.com](mailto:compliance@1stflock.com). Lists every subprocessor that may handle your data, with their purpose and data-residency commitments.
+- **Data Processing Addendum (DPA)** — Available on request from [compliance@1stflock.com](mailto:compliance@1stflock.com). Pre-signed; counter-sign and return for your records.
 
 ## Next steps
 

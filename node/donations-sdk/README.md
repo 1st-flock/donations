@@ -87,7 +87,7 @@ The minimum to render anything is `publishable-key`; everything else has a sensi
 | `min-amount` | Minimum donation, in dollars. Defaults to `1`. |
 | `max-amount` | Maximum donation, in dollars. |
 | `language` | BCP-47 tag. Defaults to `en`. |
-| `trust-footer` | `true` (default) shows the security footer; `false` hides it for white-label deployments. |
+| `trust-footer` | Reserved; currently has no effect. |
 | `data-no-analytics` | When present (any value) suppresses every host event. |
 
 Detailed reference (each attribute, every default, every interaction) lives at [1stflock.com/developers/donations-embed/](https://1stflock.com/developers/donations-embed/).
